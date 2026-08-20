@@ -32,8 +32,6 @@ from .keyring import KeyringManager
 from .sftp_widget import SftpWidget
 from .colors import get_scheme_colors
 from .widgets import PositionGrid, set_split_button_active_style
-from . import settings_sync
-import threading
 
 from .i18n import _
 
@@ -117,32 +115,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         header_bar.set_title_widget(title_widget)
 
         self.setup_global_menu(header_bar)
-
-        # Plain button, not a toggle — every click just force-syncs. Hidden
-        # entirely unless Settings -> Sync has it enabled (see
-        # refresh_sync_button_visibility, called once here and again from
-        # Settings' on_apply).
-        # Adw.SplitButton, not a plain Gtk.Button: the main face is still a
-        # single click = "sync now" (unchanged), but the small attached
-        # arrow opens a menu for the rarer "Reset Sync State" action (see
-        # win.sync-reset in setup_global_menu) — pointing sync.folder at a
-        # genuinely new/empty share and wanting to seed it from this
-        # machine is a real case perform_sync's own safety check can't
-        # tell apart from "old folder just isn't mounted", so it needs an
-        # explicit, deliberate action instead.
-        self.sync_button = Adw.SplitButton()
-        self.sync_button.set_icon_name("emblem-synchronizing-symbolic")
-        self.sync_button.set_tooltip_text(_("Sync now"))
-        self.sync_button.set_visible(False)
-        self.sync_button.connect("clicked", self.on_sync_button_clicked)
-        header_bar.pack_end(self.sync_button)
-
-        # win.sync-reset itself is registered in setup_global_menu (called
-        # earlier in __init__, before this button exists) — the menu model
-        # just needs to be attached once the button actually does.
-        sync_menu_model = Gio.Menu()
-        sync_menu_model.append(_("Reset Sync State (Start Fresh)…"), "win.sync-reset")
-        self.sync_button.set_menu_model(sync_menu_model)
 
         self.main_box.append(header_bar)
 
@@ -480,11 +452,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         key_controller_window.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         key_controller_window.connect("key-pressed", self.on_window_key_pressed)
         self.add_controller(key_controller_window)
-
-        self.sync_timer_id = None
-        self.sync_in_progress = False
-        self.refresh_sync_button_visibility()
-        self.restart_sync_timer()
 
     def _load_window_state(self):
         try:
@@ -1264,106 +1231,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             button.set_icon_name("go-previous-symbolic")
         else:
             button.set_icon_name("go-next-symbolic")
-
-    def refresh_sync_button_visibility(self):
-        """Shows/hides the header-bar sync button based on Settings ->
-        Sync's enable switch. Called once at startup and again from
-        SettingsDialog.on_apply, matching refresh_ai_provider_buttons'
-        convention below."""
-        self.sync_button.set_visible(bool(self.settings_manager.get("sync.enabled")))
-
-    def restart_sync_timer(self):
-        """(Re)starts the periodic sync timer at the configured interval
-        (clamped to a 60s floor regardless of what's in settings — belt
-        and suspenders alongside the Settings UI's own SpinRow floor).
-        Safe to call anytime settings change; always cancels any existing
-        timer first so repeated calls (e.g. from Settings' on_apply) never
-        stack up duplicate timers. Same shape as sftp_widget.py's
-        connection_check_timer_id — GLib.timeout_add_seconds, callback
-        returns True to keep repeating, GLib.source_remove to cancel."""
-        if self.sync_timer_id is not None:
-            GLib.source_remove(self.sync_timer_id)
-            self.sync_timer_id = None
-        if not self.settings_manager.get("sync.enabled"):
-            return
-        interval = max(60, int(self.settings_manager.get("sync.interval_seconds") or 60))
-        self.sync_timer_id = GLib.timeout_add_seconds(interval, self._on_sync_timer_tick)
-
-    def _on_sync_timer_tick(self):
-        self.force_sync_now()
-        return True  # keep repeating
-
-    def on_sync_button_clicked(self, button):
-        self.force_sync_now()
-
-    def on_sync_reset_clicked(self, action, param):
-        """"Reset Sync State" from the sync button's dropdown — for
-        pointing sync.folder at a genuinely new/empty share (a remounted
-        drive, a fresh machine's folder) and wanting to seed it from this
-        machine, which perform_sync's own safety check would otherwise
-        correctly refuse to do on its own (see settings_sync.reset_sync_state)."""
-        dialog = Adw.MessageDialog(
-            transient_for=self,
-            heading=_("Reset Sync State?"),
-            body=_(
-                "The next sync will treat THIS machine's local hosts/settings/quickies as "
-                "authoritative and push them into the current sync folder, instead of merging "
-                "based on history.\n\nOnly do this after pointing Sync at a new or empty folder "
-                "you want to seed — not because a normal sync failed."
-            ),
-        )
-        dialog.add_response("cancel", _("Cancel"))
-        dialog.add_response("reset", _("Reset and Sync Now"))
-        dialog.set_response_appearance("reset", Adw.ResponseAppearance.DESTRUCTIVE)
-
-        def on_response(dialog, response):
-            if response == "reset":
-                settings_sync.reset_sync_state()
-                self.force_sync_now()
-
-        dialog.connect("response", on_response)
-        dialog.present()
-
-    def force_sync_now(self):
-        """Runs one sync pass on a background thread (file I/O against a
-        possibly cloud-synced folder shouldn't block the UI) and marshals
-        the resulting UI refresh back via GLib.idle_add — same shape as
-        ai_providers.send_chat_request. A pass already in flight is never
-        overlapped with another one."""
-        if self.sync_in_progress:
-            return
-        self.sync_in_progress = True
-        self.sync_button.set_sensitive(False)
-        self.sync_button.set_tooltip_text(_("Syncing…"))
-
-        config_data = self.config_data
-
-        def worker():
-            result = settings_sync.perform_sync(self.settings_manager, config_data)
-            GLib.idle_add(self._on_sync_finished, result)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_sync_finished(self, result):
-        self.sync_in_progress = False
-        self.sync_button.set_sensitive(True)
-        if result.ok:
-            when = datetime.datetime.fromtimestamp(self.settings_manager.get("sync.last_sync_at")).strftime("%H:%M:%S")
-            self.sync_button.set_tooltip_text(_("Sync now (last: {time})").format(time=when))
-        else:
-            self.sync_button.set_tooltip_text(_("Sync failed: {error}").format(error=result.error))
-            logging.error(f"Sync failed: {result.error}")
-
-        if result.new_config_data is not None:
-            self.config_data = result.new_config_data
-            self.populate_tree()
-        if "quickies" in result.changed_categories:
-            self.refresh_quickies_panel()
-        if "terminal" in result.changed_categories:
-            self.apply_terminal_color_scheme_to_all()
-        if "terminal" in result.changed_categories or "general" in result.changed_categories:
-            self.apply_watermark_settings_to_all()
-        return False
 
     def on_toggle_search(self, *args):
         """Moves focus into the always-visible search entry, selecting any
@@ -2159,10 +2026,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         action_batch_command = Gio.SimpleAction.new("batch-command", None)
         action_batch_command.connect("activate", self.on_menu_batch_command)
         self.add_action(action_batch_command)
-
-        action_sync_reset = Gio.SimpleAction.new("sync-reset", None)
-        action_sync_reset.connect("activate", self.on_sync_reset_clicked)
-        self.add_action(action_sync_reset)
 
         # 2. Create GMenu (model)
         main_menu_model = Gio.Menu()

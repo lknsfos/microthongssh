@@ -77,7 +77,7 @@ DEFAULT_SETTINGS = {
     "interface.watermark_text": "$user@$host", # see constants.py's _prepare_command note: $name, $host, $user
     "interface.watermark_position": "center", # one of constants.WATERMARK_POSITIONS' ids
     "interface.watermark_font_size": 24,
-    "interface.watermark_font_family": "Sans", # deliberately excluded from Sync — see settings_sync.py's TERMINAL_SETTINGS_KEYS, same reasoning as terminal.font (a font on one machine often just isn't installed on another)
+    "interface.watermark_font_family": "Sans", # a font on one machine often just isn't installed on another
     "interface.watermark_color": "#ffffff",
     "interface.watermark_opacity": 15, # percent, 1-100
     "interface.watermark_scope": "active", # "active" (focused terminal only) or "all" (every open pane)
@@ -87,18 +87,6 @@ DEFAULT_SETTINGS = {
     "quickies.position": "below", # "above" or "below" the host tree, within the left panel
     "quickies.items": [], # [{"name": str, "text": str}, ...] — inserted (not executed) into the active terminal
     "quickies.search_position": "bottom", # "top" or "bottom" — where the Quickies search box sits, relative to the snippet list
-    "sync.enabled": False, # master switch — mirrors the header sync button's visibility, not just a Settings-page toggle
-    "sync.folder": "", # any plain directory — a Dropbox/iCloud/local-network folder, or just a local path; the app never talks to a cloud API directly
-    "sync.interval_seconds": 300, # enforced minimum of 60 both in the Settings SpinRow and defensively wherever the timer is (re)started
-    "sync.sync_hosts": True,
-    "sync.sync_quickies": True,
-    "sync.sync_ai_chats": True,
-    "sync.sync_user_commands": True,
-    "sync.sync_general": True,
-    "sync.sync_shortcuts": True, # separate from sync_general — a keybinding chosen for one OS/keyboard layout (e.g. Mac) is often deliberately not what you want elsewhere
-    "sync.sync_terminal": True, # color scheme (incl. custom_color_scheme.json) + watermark settings
-    "sync.last_sync_at": 0, # epoch seconds; 0 = never synced yet
-    "sync.last_sync_error": "", # empty = last sync attempt was clean
 }
 
 class SettingsManager:

@@ -1084,10 +1084,7 @@ class SettingsDialog(Adw.Window):
 
         # Family only (Gtk.FontLevel.FAMILY) — size is the SpinRow above,
         # weight/style would just get overridden by the plain Pango
-        # attributes _update_watermark_for_tab already sets. Deliberately
-        # excluded from Sync (see settings_sync.py) for the same reason as
-        # terminal.font: a family on one machine often isn't installed on
-        # another.
+        # attributes _update_watermark_for_tab already sets.
         watermark_font_family_row = Adw.ActionRow(title=_("Font"))
         self.watermark_font_family_button = Gtk.FontDialogButton(dialog=Gtk.FontDialog())
         self.watermark_font_family_button.set_level(Gtk.FontLevel.FAMILY)
@@ -1276,101 +1273,6 @@ class SettingsDialog(Adw.Window):
                 widget.set_sensitive(enabled)
         self.watermark_enabled_row.connect("notify::active", _update_watermark_sensitivity)
         _update_watermark_sensitivity()
-
-        # --- Sync Page ---
-        page_sync = Adw.PreferencesPage()
-        page_sync.set_title(_("Sync"))
-        page_sync.set_icon_name("emblem-synchronizing-symbolic")
-
-        group_sync_main = Adw.PreferencesGroup(
-            title=_("Sync"),
-            description=_("Keeps hosts/Quickies/AI chats/user commands/general/terminal settings in step "
-                           "across machines via a plain shared folder — Dropbox, iCloud, a network share, "
-                           "or just another local directory. The app never talks to any cloud API directly, "
-                           "it only reads/writes files inside whatever folder you point it at below."),
-        )
-        page_sync.add(group_sync_main)
-
-        self.sync_enabled_row = Adw.SwitchRow(title=_("Enable Sync"))
-        self.sync_enabled_row.set_active(self.settings_manager.get("sync.enabled"))
-        group_sync_main.add(self.sync_enabled_row)
-
-        self.sync_folder_row = Adw.EntryRow(title=_("Sync Folder"))
-        self.sync_folder_row.set_text(self.settings_manager.get("sync.folder"))
-        sync_folder_button = Gtk.Button(icon_name="folder-open-symbolic")
-        sync_folder_button.set_valign(Gtk.Align.CENTER)
-        sync_folder_button.set_tooltip_text(_("Choose a folder"))
-        sync_folder_button.connect("clicked", self.on_choose_sync_dir_clicked)
-        self.sync_folder_row.add_suffix(sync_folder_button)
-        group_sync_main.add(self.sync_folder_row)
-
-        self.sync_interval_row = Adw.SpinRow(
-            title=_("Sync Interval (seconds)"),
-            subtitle=_("Minimum 60 seconds"),
-            adjustment=Gtk.Adjustment(
-                value=self.settings_manager.get("sync.interval_seconds"), lower=60, upper=86400, step_increment=30
-            ),
-        )
-        group_sync_main.add(self.sync_interval_row)
-
-        group_sync_categories = Adw.PreferencesGroup(title=_("What to Sync"))
-        page_sync.add(group_sync_categories)
-
-        self.sync_hosts_row = Adw.SwitchRow(title=_("Hosts"))
-        self.sync_hosts_row.set_active(self.settings_manager.get("sync.sync_hosts"))
-        group_sync_categories.add(self.sync_hosts_row)
-
-        self.sync_quickies_row = Adw.SwitchRow(title=_("Quickies"))
-        self.sync_quickies_row.set_active(self.settings_manager.get("sync.sync_quickies"))
-        group_sync_categories.add(self.sync_quickies_row)
-
-        self.sync_ai_chats_row = Adw.SwitchRow(title=_("AI Chats"))
-        self.sync_ai_chats_row.set_active(self.settings_manager.get("sync.sync_ai_chats"))
-        group_sync_categories.add(self.sync_ai_chats_row)
-
-        self.sync_user_commands_row = Adw.SwitchRow(title=_("User Commands"))
-        self.sync_user_commands_row.set_active(self.settings_manager.get("sync.sync_user_commands"))
-        group_sync_categories.add(self.sync_user_commands_row)
-
-        self.sync_general_row = Adw.SwitchRow(title=_("General"))
-        self.sync_general_row.set_active(self.settings_manager.get("sync.sync_general"))
-        group_sync_categories.add(self.sync_general_row)
-
-        # Separate from General on purpose — a keybinding chosen for one
-        # OS/keyboard (Mac's own conventions, say) is often deliberately
-        # not what's wanted elsewhere.
-        self.sync_shortcuts_row = Adw.SwitchRow(title=_("Keyboard Shortcuts"))
-        self.sync_shortcuts_row.set_active(self.settings_manager.get("sync.sync_shortcuts"))
-        group_sync_categories.add(self.sync_shortcuts_row)
-
-        self.sync_terminal_row = Adw.SwitchRow(title=_("Terminal Settings"), subtitle=_("Colors, watermarks"))
-        self.sync_terminal_row.set_active(self.settings_manager.get("sync.sync_terminal"))
-        group_sync_categories.add(self.sync_terminal_row)
-
-        group_sync_status = Adw.PreferencesGroup()
-        page_sync.add(group_sync_status)
-
-        sync_status_row = Adw.ActionRow(title=_("Force Sync Now"))
-        self.sync_status_label = Gtk.Label(xalign=1)
-        self.sync_status_label.add_css_class("dim-label")
-        # sync.last_sync_error can be an arbitrarily long human-readable
-        # message (see settings_sync.py's own safety-check errors) — a
-        # plain unbounded Label demands however much width the full string
-        # needs on one line, and Adw.ViewStack sizes itself homogeneously
-        # across ALL its pages by default, not just whichever one is
-        # visible. One long error here was enough to blow out the whole
-        # Settings window's width even while looking at a different page.
-        # Capped + ellipsized, with the full text still reachable via
-        # tooltip, so no error message can ever do that again.
-        self.sync_status_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self.sync_status_label.set_max_width_chars(40)
-        sync_status_row.add_suffix(self.sync_status_label)
-        force_sync_button = Gtk.Button(label=_("Sync Now"), css_classes=["suggested-action"])
-        force_sync_button.set_valign(Gtk.Align.CENTER)
-        force_sync_button.connect("clicked", self.on_force_sync_clicked)
-        sync_status_row.add_suffix(force_sync_button)
-        group_sync_status.add(sync_status_row)
-        self._refresh_sync_status_label()
 
         # --- User Commands Page (Placeholder) ---
         page_commands = Adw.PreferencesPage()
@@ -1750,10 +1652,9 @@ class SettingsDialog(Adw.Window):
         self.stack.add_titled_with_icon(page_terminal, "terminal", _("Terminal"), "utilities-terminal-symbolic")
         self.stack.add_titled_with_icon(page_commands, "commands", _("User Commands"), "document-edit-symbolic")
         self.stack.add_titled_with_icon(page_quickies, "quickies", _("Quickies"), "insert-text-symbolic")
-        self.stack.add_titled_with_icon(page_sync, "sync", _("Sync"), "emblem-synchronizing-symbolic")
         self.stack.add_titled_with_icon(page_sftp, "sftp", _("SFTP"), "folder-remote-symbolic")
 
-        for page in (page_terminal, page_sftp, page_commands, page_interface, page_shortcuts, page_sync):
+        for page in (page_terminal, page_sftp, page_commands, page_interface, page_shortcuts):
             _widen_preferences_clamp(page)
 
         for page in self.stack.get_pages():
@@ -1908,17 +1809,6 @@ class SettingsDialog(Adw.Window):
             })
         self.settings_manager.set("interface.watermark_rules", watermark_rules)
 
-        self.settings_manager.set("sync.enabled", self.sync_enabled_row.get_active())
-        self.settings_manager.set("sync.folder", self.sync_folder_row.get_text().strip())
-        self.settings_manager.set("sync.interval_seconds", int(self.sync_interval_row.get_value()))
-        self.settings_manager.set("sync.sync_hosts", self.sync_hosts_row.get_active())
-        self.settings_manager.set("sync.sync_quickies", self.sync_quickies_row.get_active())
-        self.settings_manager.set("sync.sync_ai_chats", self.sync_ai_chats_row.get_active())
-        self.settings_manager.set("sync.sync_user_commands", self.sync_user_commands_row.get_active())
-        self.settings_manager.set("sync.sync_general", self.sync_general_row.get_active())
-        self.settings_manager.set("sync.sync_shortcuts", self.sync_shortcuts_row.get_active())
-        self.settings_manager.set("sync.sync_terminal", self.sync_terminal_row.get_active())
-
         self.settings_manager.save()
 
         # Debug logging can take effect immediately, no restart needed.
@@ -1942,11 +1832,6 @@ class SettingsDialog(Adw.Window):
         # the live panel's listbox and left-panel layout from the new items/position.
         self.parent_window.quickies_toggle_button.set_active(self.quickies_enabled_row.get_active())
         self.parent_window.refresh_quickies_panel()
-
-        # And for sync — show/hide the header button and (re)start the
-        # timer at whatever interval/enabled-state was just saved.
-        self.parent_window.refresh_sync_button_visibility()
-        self.parent_window.restart_sync_timer()
 
         # Apply the icon change immediately — the window's own icon, the
         # macOS Dock icon (About dialog just reads the setting fresh next
@@ -1983,71 +1868,6 @@ class SettingsDialog(Adw.Window):
             if gfile:
                 self.log_dir_row.set_text(gfile.get_path())
         dialog.destroy()
-
-    def on_choose_sync_dir_clicked(self, button):
-        """Shows a native folder chooser for the sync folder setting —
-        same pattern as on_choose_log_dir_clicked above."""
-        file_chooser = Gtk.FileChooserDialog(
-            title=_("Select Sync Folder"),
-            transient_for=self,
-            action=Gtk.FileChooserAction.SELECT_FOLDER
-        )
-        file_chooser.add_button(_("Select"), Gtk.ResponseType.OK)
-        file_chooser.add_button(_("Cancel"), Gtk.ResponseType.CANCEL)
-        file_chooser.connect("response", self.on_sync_dir_chosen)
-        file_chooser.present()
-
-    def on_sync_dir_chosen(self, dialog, response):
-        if response == Gtk.ResponseType.OK:
-            gfile = dialog.get_file()
-            if gfile:
-                self.sync_folder_row.set_text(gfile.get_path())
-        dialog.destroy()
-
-    def _refresh_sync_status_label(self):
-        last_sync_at = self.settings_manager.get("sync.last_sync_at")
-        last_error = self.settings_manager.get("sync.last_sync_error")
-        if last_error:
-            text = _("Last attempt failed: {error}").format(error=last_error)
-        elif last_sync_at:
-            when = datetime.datetime.fromtimestamp(last_sync_at).strftime("%Y-%m-%d %H:%M:%S")
-            text = _("Last synced: {time}").format(time=when)
-        else:
-            text = _("Never synced")
-        self.sync_status_label.set_text(text)
-        # The label itself is capped+ellipsized (see its construction
-        # above) — the tooltip is how the full message stays reachable,
-        # long error text included.
-        self.sync_status_label.set_tooltip_text(text)
-
-    def on_force_sync_clicked(self, button):
-        """Saves the sync settings first (folder/what-to-sync must be
-        current for the sync that's about to run to pick them up — Apply
-        hasn't necessarily been clicked yet) and triggers an immediate
-        sync on the parent window, then polls briefly (capped, same
-        give-up-quietly pattern used elsewhere in this app for "wait for
-        an async result") to refresh the status line once it's done."""
-        self.settings_manager.set("sync.folder", self.sync_folder_row.get_text().strip())
-        self.settings_manager.set("sync.sync_hosts", self.sync_hosts_row.get_active())
-        self.settings_manager.set("sync.sync_quickies", self.sync_quickies_row.get_active())
-        self.settings_manager.set("sync.sync_ai_chats", self.sync_ai_chats_row.get_active())
-        self.settings_manager.set("sync.sync_user_commands", self.sync_user_commands_row.get_active())
-        self.settings_manager.set("sync.sync_general", self.sync_general_row.get_active())
-        self.settings_manager.set("sync.sync_shortcuts", self.sync_shortcuts_row.get_active())
-        self.settings_manager.set("sync.sync_terminal", self.sync_terminal_row.get_active())
-        self.settings_manager.save()
-
-        self.parent_window.force_sync_now()
-        self.sync_status_label.set_text(_("Syncing…"))
-
-        attempts = [0]
-        def poll():
-            if self.parent_window.sync_in_progress:
-                attempts[0] += 1
-                return attempts[0] < 200  # ~20s ceiling, then give up quietly
-            self._refresh_sync_status_label()
-            return False
-        GLib.timeout_add(100, poll)
 
     def on_command_edited(self, widget, path, text, column_index):
         """Saves the edited text in the user commands ListStore."""
@@ -2176,17 +1996,6 @@ class SettingsDialog(Adw.Window):
         elif current_page_name == "shortcuts":
             for key, picker in self._shortcut_pickers.items():
                 picker.set_accelerator(DEFAULT_SETTINGS[key])
-        elif current_page_name == "sync":
-            self.sync_enabled_row.set_active(DEFAULT_SETTINGS["sync.enabled"])
-            self.sync_folder_row.set_text(DEFAULT_SETTINGS["sync.folder"])
-            self.sync_interval_row.set_value(DEFAULT_SETTINGS["sync.interval_seconds"])
-            self.sync_hosts_row.set_active(DEFAULT_SETTINGS["sync.sync_hosts"])
-            self.sync_quickies_row.set_active(DEFAULT_SETTINGS["sync.sync_quickies"])
-            self.sync_ai_chats_row.set_active(DEFAULT_SETTINGS["sync.sync_ai_chats"])
-            self.sync_user_commands_row.set_active(DEFAULT_SETTINGS["sync.sync_user_commands"])
-            self.sync_general_row.set_active(DEFAULT_SETTINGS["sync.sync_general"])
-            self.sync_shortcuts_row.set_active(DEFAULT_SETTINGS["sync.sync_shortcuts"])
-            self.sync_terminal_row.set_active(DEFAULT_SETTINGS["sync.sync_terminal"])
 
 
 class BatchCommandDialog(Adw.Window):
