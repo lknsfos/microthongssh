@@ -25,7 +25,6 @@ from .constants import APP_ID, COL_NAME, COL_TYPE, COL_ICON, COL_DATA, resource_
 from .dialogs import InputDialog, HostDialog, GroupDialog, BatchCommandDialog, QuickyDialog # Removed SettingsDialog
 from .send_file import SendFileDialog, guess_remote_cwd
 from .config import load_and_migrate_config, save_config, CONFIG_DIR
-from .paths import resolve_log_dir
 from .settings import SettingsManager
 from .launcher_icon import apply_launcher_icon
 from .keyring import KeyringManager
@@ -2062,12 +2061,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         action_find_in_terminal.connect("activate", self.on_menu_find_in_terminal)
         self.add_action(action_find_in_terminal)
 
-        # Stateful (checkbox) action — see on_terminal_right_click for how its
-        # state/enabled are kept in sync with the right-clicked tab.
-        action_save_log_tab = Gio.SimpleAction.new_stateful("save-log-tab", None, GLib.Variant.new_boolean(False))
-        action_save_log_tab.connect("activate", self.on_menu_toggle_log_tab)
-        self.add_action(action_save_log_tab)
-
         action_user_cmd = Gio.SimpleAction.new_stateful("user-command", GLib.VariantType.new('s'), GLib.Variant.new_string(""))
         action_user_cmd.connect("activate", self.on_menu_user_command)
         self.add_action(action_user_cmd)
@@ -2172,7 +2165,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         terminal_menu.append(_("Paste"), "win.paste-clipboard")
         terminal_menu.append(_("Send File..."), "win.send-file")
         terminal_menu.append(_("Find... (Ctrl+Shift+F)"), "win.find-in-terminal")
-        terminal_menu.append(_("Save log"), "win.save-log-tab")
 
         tab_menu = Gio.Menu()
         tab_menu.append(_("Disconnect"), "win.tab-disconnect")
@@ -2339,11 +2331,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             and tab_info.get("config", {}).get("protocol", "ssh") == "ssh"
         )
         self.lookup_action("send-file").set_enabled(can_send_file)
-
-        is_logging = tab_info is not None and tab_info.get("log_path") is not None
-        save_log_action = self.lookup_action("save-log-tab")
-        save_log_action.set_state(GLib.Variant.new_boolean(is_logging))
-        save_log_action.set_enabled(tab_info is not None)
 
         translated_x, translated_y = terminal.translate_coordinates(self, x, y)
 
@@ -2570,181 +2557,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             return
         found = terminal.search_find_previous()
         self.find_status_label.set_text("" if found else _("Not found"))
-
-    # --- Session logging ("Save session log" on a host, or "Save log" from
-    # an open tab's right-click menu) ---
-    #
-    # Both entry points use the same mechanism: snapshot the terminal's
-    # current rendered buffer as the log's starting content, then poll every
-    # 500ms and append whatever's new. This logs VTE's own rendered plain
-    # text rather than the raw PTY byte stream, which is deliberate — an
-    # earlier version wrapped the spawned command with `script` for a
-    # byte-perfect transcript, but that turned out to be a poor fit twice
-    # over: (1) the raw stream is full of the shell/prompt's own escape
-    # sequences (colors, cursor moves for autosuggestions, etc.), which read
-    # as unreadable garbage rather than the plain "user@host> command" text
-    # a log is actually useful for; and (2) `script` fully buffers its
-    # output and only writes it out at the child process's exit — for a
-    # long-lived interactive SSH session, the log file would just sit empty
-    # for the entire session and only appear once you disconnected.
-    #
-    # The trade-off of polling VTE's buffer instead: it's not byte-for-byte
-    # lossless, since VTE's scrollback is bounded — a burst of output
-    # between two polls that pushes the *whole* diff out of scrollback
-    # before the next poll would be missed. That's a rare edge case for
-    # interactive use, and far better than an unreadable or perpetually
-    # empty log.
-    #
-    # Full-screen TUI apps (vim, mc, tmux, htop, less, ...) hit that same
-    # "diff isn't a clean append" path on essentially every keystroke —
-    # they redraw the same screen region in place rather than printing new
-    # lines at the bottom, so the new dump doesn't start with the old one
-    # even though nothing scrolled away. Left alone, that means a full
-    # screen dump logged every ~500ms for as long as the app has focus.
-    # There's no public VTE API for "is the alternate screen active right
-    # now" to detect this directly, so terminal.log_skip_interactive_screens
-    # (on by default — see _tick_session_log) uses the symptom itself: two
-    # non-append diffs in a row is treated as "we're inside a redrawing
-    # TUI app", and further screens are skipped until a real appended diff
-    # (the app exited, back to a normal scrolling shell) shows up again.
-
-    def on_menu_toggle_log_tab(self, action, param):
-        """Activates the terminal context menu's "Save log" checkbox item —
-        starts logging if it wasn't running, stops (and closes out the log
-        file) if it was."""
-        page_widget = self.get_active_terminal_widget()
-        if page_widget is None:
-            return
-        tab_info = self.tab_data.get(page_widget)
-        if tab_info is None:
-            return
-        if tab_info.get("log_path") is not None:
-            self._stop_session_logging(page_widget)
-            tab_info["log_path"] = None
-        else:
-            self._start_session_logging(page_widget)
-        action.set_state(GLib.Variant.new_boolean(tab_info.get("log_path") is not None))
-
-    def _start_session_logging(self, page_widget):
-        tab_info = self.tab_data.get(page_widget)
-        if tab_info is None or tab_info.get("log_path") is not None:
-            return  # already logging, or not a real tab
-        terminal, _pid = self.open_sessions.get(page_widget, (None, None))
-        if terminal is None:
-            return
-
-        config = tab_info.get("config", {})
-        log_path = self._compute_log_path(config.get("host"), config.get("name"))
-        try:
-            log_path.parent.mkdir(parents=True, exist_ok=True)
-            initial_text = self._dump_terminal_text(terminal)
-            log_file = open(log_path, "w", encoding="utf-8")
-            log_file.write(initial_text)
-            log_file.flush()
-        except (OSError, GLib.GError) as e:
-            logging.error(f"Failed to start session log at {log_path}: {e}")
-            return
-
-        tab_info["log_path"] = log_path
-        tab_info["_log_file"] = log_file
-        tab_info["_log_last_text"] = initial_text
-        # Reset every time logging (re)starts — see the "Full-screen TUI
-        # apps" comment above and _tick_session_log below.
-        tab_info["_log_redraw_streak"] = 0
-        tab_info["_log_suspended"] = False
-        tab_info["_log_timeout_id"] = GLib.timeout_add(500, self._tick_session_log, page_widget)
-
-    def _dump_terminal_text(self, terminal):
-        """Current full buffer (scrollback + screen) as plain rendered text
-        (no escape sequences), with trailing blank lines stripped.
-
-        The strip matters for the tick-to-tick diffing in _tick_session_log:
-        VTE's dump always includes the cursor's current (often still-blank)
-        row, whose position shifts down as more output arrives. Left in,
-        that makes the previous dump a non-prefix of the next one purely
-        because of where the blank tail happened to fall — not because
-        anything was actually rewritten — which broke the append-only diff.
-        Stripping it keeps the comparison anchored to actual printed content
-        instead of a moving blank tail."""
-        stream = Gio.MemoryOutputStream.new_resizable()
-        terminal.write_contents_sync(stream, Vte.WriteFlags.DEFAULT)
-        stream.close(None)  # steal_as_bytes() asserts the stream is closed first
-        text = bytes(stream.steal_as_bytes().get_data()).decode("utf-8", errors="replace")
-        return text.rstrip("\n")
-
-    def _tick_session_log(self, page_widget):
-        """Recurring GLib.timeout_add callback — returning False cancels it,
-        which doubles as automatic cleanup once the tab closes (tab_data
-        stops having an entry for it, or logging was otherwise stopped)."""
-        tab_info = self.tab_data.get(page_widget)
-        if tab_info is None or tab_info.get("log_path") is None:
-            return False
-        terminal, _pid = self.open_sessions.get(page_widget, (None, None))
-        if terminal is None:
-            return False
-
-        try:
-            current_text = self._dump_terminal_text(terminal)
-        except GLib.GError as e:
-            logging.debug(f"Session log poll failed, will retry: {e}")
-            return True
-
-        last_text = tab_info.get("_log_last_text", "")
-        if current_text == last_text:
-            return True
-
-        is_append = current_text.startswith(last_text)
-        log_file = tab_info.get("_log_file")
-
-        if not is_append and self.settings_manager.get("terminal.log_skip_interactive_screens"):
-            # Two non-append diffs in a row -> treat this as a full-screen
-            # TUI app redrawing in place (see the comment above this
-            # section), not a one-off scrollback-overflow burst, and stop
-            # logging its screens until a real appended diff shows up
-            # again. The first occurrence alone isn't enough to tell the
-            # two apart, so it still falls through to the normal
-            # "older output lost" handling below.
-            streak = tab_info.get("_log_redraw_streak", 0) + 1
-            tab_info["_log_redraw_streak"] = streak
-            if streak >= 2:
-                if not tab_info.get("_log_suspended") and log_file:
-                    tab_info["_log_suspended"] = True
-                    log_file.write("\n--- (interactive screen redraws not logged — "
-                                    "see Settings → Terminal → Logging) ---\n")
-                    log_file.flush()
-                tab_info["_log_last_text"] = current_text
-                return True
-        else:
-            tab_info["_log_redraw_streak"] = 0
-            if tab_info.get("_log_suspended"):
-                tab_info["_log_suspended"] = False
-                if log_file:
-                    log_file.write("--- (resuming log) ---\n")
-
-        if is_append:
-            new_part = current_text[len(last_text):]
-        else:
-            # The common-prefix invariant broke — scrollback evicted
-            # content before we got a chance to log it. Can't recover
-            # the gap, so just note it and carry on from here.
-            new_part = "\n--- (older output lost; scrollback limit reached) ---\n" + current_text
-        if log_file and new_part:
-            log_file.write(new_part)
-            log_file.flush()
-        tab_info["_log_last_text"] = current_text
-        return True
-
-    def _stop_session_logging(self, page_widget):
-        """Closes out any active log bookkeeping for page_widget. Safe to
-        call even if none was active. Does NOT touch tab_info["log_path"]
-        itself — callers that mean to fully clear logging state (as opposed
-        to e.g. replacing it on reconnect) should set that separately."""
-        tab_info = self.tab_data.get(page_widget)
-        if tab_info is None:
-            return
-        timeout_id = tab_info.pop("_log_timeout_id", None)
-        if timeout_id is not None:
-            GLib.source_remove(timeout_id)
 
     def _dir_short_label(self, path):
         """"~" for $HOME, otherwise just the last path component — the
@@ -3340,25 +3152,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
 
     # --- 6. Connection Logic (Terminal) ---
 
-    def _compute_log_path(self, host_str, name):
-        """Where a new session log should be written — directory per the
-        client.log_dir -> .config_path -> CONFIG_DIR/logs fallback chain
-        (see paths.resolve_log_dir), filename "user@NAME-YYYYMMDD-hh:mm:ss"
-        where NAME is the host's config name (the tree's friendly label),
-        not its hostname/IP — the username comes off of host_str (the
-        already-resolved "[user@]hostname" string, with any
-        interactively-prompted username merged in) since that's the only
-        place it lives."""
-        log_dir = resolve_log_dir(self.settings_manager.get("client.log_dir"))
-        if host_str and "@" in host_str:
-            username, _sep, _hostname = host_str.partition("@")
-            label = f"{username}@{name}" if name else username
-        else:
-            label = name or host_str or "session"
-        label = label.replace("/", "_")
-        timestamp = datetime.datetime.now().strftime("%Y%m%d-%H:%M:%S")
-        return log_dir / f"{label}-{timestamp}"
-
     def start_session(self, config, existing_terminal_widget=None):
         """Starts a terminal session based on the host config (SSH, Telnet, or local)."""
         if config.get("protocol") == "local":
@@ -3670,37 +3463,23 @@ class ThongSSHWindow(Adw.ApplicationWindow):
 
                 self.open_sessions[scrolled_term] = (terminal, pid)
                 self.tab_data[scrolled_term] = {
-                    "type": "terminal", "config": resolved_config, "log_path": None,
+                    "type": "terminal", "config": resolved_config,
                     "tab_label": tab_label,
                     "disconnected": False,
                 }
                 close_btn.connect("clicked", self.on_tab_close_button_clicked, scrolled_term, pid)
                 terminal.connect("child-exited", self.on_ssh_process_exited, scrolled_term)
-                # Per-host "save_log" (set on the host's own edit page) wins
-                # when present; terminal.auto_save_log covers everything
-                # else — including the "local" entry and "+"-button tabs,
-                # which have no per-host page of their own to carry it.
-                if config.get("save_log", False) or self.settings_manager.get("terminal.auto_save_log"):
-                    self._start_session_logging(scrolled_term)
                 if protocol == "local":
                     self._start_local_cwd_tracking(scrolled_term)
             else: # This is a reconnect, just update the PID
                 self.open_sessions[existing_terminal_widget] = (terminal, pid)
-                self._stop_session_logging(existing_terminal_widget)
                 tab_info = self.tab_data.get(existing_terminal_widget)
                 if tab_info is not None:
-                    tab_info["log_path"] = None
                     tab_info["config"]["host"] = resolved_host_str
                     # Alive again — clear the disconnected strikethrough
                     # applied in on_ssh_process_exited, if any.
                     tab_info["disconnected"] = False
                     self._set_tab_label_disconnected(tab_info.get("tab_label"), False)
-                # Per-host "save_log" (set on the host's own edit page) wins
-                # when present; terminal.auto_save_log covers everything
-                # else — including the "local" entry and "+"-button tabs,
-                # which have no per-host page of their own to carry it.
-                if config.get("save_log", False) or self.settings_manager.get("terminal.auto_save_log"):
-                    self._start_session_logging(existing_terminal_widget)
                 if protocol == "local":
                     self._start_local_cwd_tracking(existing_terminal_widget)
                 terminal.grab_focus()
@@ -4061,7 +3840,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             del self.open_sessions[widget]
 
         if widget in self.tab_data:
-            self._stop_session_logging(widget)
             self._stop_local_cwd_tracking(widget)
             del self.tab_data[widget]
 

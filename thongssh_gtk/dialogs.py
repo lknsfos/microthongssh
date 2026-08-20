@@ -430,15 +430,6 @@ class HostDialog(ResponseDialog):
 
         page_options = Adw.PreferencesPage()
 
-        group_logging = Adw.PreferencesGroup(title=_("Logging"))
-        page_options.add(group_logging)
-
-        self.switch_save_log = Adw.SwitchRow(
-            title=_("Save session log"),
-            subtitle=_("Records every session to a file in the configured log directory (see Settings → Terminal → Logging)")
-        )
-        group_logging.add(self.switch_save_log)
-
         self.group_ssh_opts = Adw.PreferencesGroup(title=_("SSH Options"))
         page_options.add(self.group_ssh_opts)
 
@@ -585,8 +576,6 @@ class HostDialog(ResponseDialog):
         default_port = 23 if protocol == "telnet" else 22
         self.entry_port.set_value(int(cfg.get("port") or default_port))
 
-        self.switch_save_log.set_active(cfg.get("save_log", False))
-
         key_path = cfg.get("key_path")
         if key_path:
             self.row_key_file.set_text(key_path)
@@ -656,7 +645,6 @@ class HostDialog(ResponseDialog):
             "ssh_options": self.entry_options.get_text().strip() or None,
             "telnet_binary": self.switch_telnet_binary.get_active(),
             "telnet_local_echo": self.switch_telnet_echo.get_active(),
-            "save_log": self.switch_save_log.get_active(),
         }
 
         parent_id = self.combo_group.get_active_id()
@@ -988,9 +976,9 @@ class SettingsDialog(Adw.Window):
         self.inherit_cwd_row.set_active(self.settings_manager.get("terminal.inherit_cwd_for_new_local_tab"))
         group_behavior.add(self.inherit_cwd_row)
 
-        # --- Executable Paths + Logging (formerly their own "Client
-        # Options" page — merged in here since both are really just more
-        # terminal settings, not a separate concern) ---
+        # --- Executable Paths (formerly its own "Client Options" page —
+        # merged in here since it's really just more terminal settings,
+        # not a separate concern) ---
         group_paths = Adw.PreferencesGroup(title=_("Executable Paths"))
         page_terminal.add(group_paths)
 
@@ -1005,44 +993,6 @@ class SettingsDialog(Adw.Window):
         self.telnet_path_row = Adw.EntryRow(title=_("Telnet Client Path"))
         self.telnet_path_row.set_text(self.settings_manager.get("client.telnet_path"))
         group_paths.add(self.telnet_path_row)
-
-        group_logging = Adw.PreferencesGroup(
-            title=_("Logging"),
-            description=_("Per-host \"Save session log\" (on that host's own edit page) still wins "
-                           "when set explicitly — the switch below just controls what every new "
-                           "connection starts with. Leave the directory empty to use the "
-                           ".config_path pointer's terminal_logs_path, or the config directory if "
-                           "that's empty too.")
-        )
-        page_terminal.add(group_logging)
-
-        # Per-host "Save session log" also covers the sidebar's "local"
-        # terminal and "+"-button tabs, which have no per-host page of
-        # their own to carry that switch at all.
-        self.auto_save_log_row = Adw.SwitchRow(
-            title=_("Automatically save session logs"),
-            subtitle=_("Start every new terminal connection with logging already turned on")
-        )
-        self.auto_save_log_row.set_active(self.settings_manager.get("terminal.auto_save_log"))
-        group_logging.add(self.auto_save_log_row)
-
-        self.log_skip_interactive_row = Adw.SwitchRow(
-            title=_("Skip full-screen interactive apps in logs"),
-            subtitle=_("Leaves editors, file managers, and other full-screen terminal apps "
-                       "(vim, mc, tmux, htop, less…) out of the log — otherwise every single "
-                       "keystroke redraws the whole screen, and every redraw gets logged")
-        )
-        self.log_skip_interactive_row.set_active(self.settings_manager.get("terminal.log_skip_interactive_screens"))
-        group_logging.add(self.log_skip_interactive_row)
-
-        self.log_dir_row = Adw.EntryRow(title=_("Log Directory"))
-        self.log_dir_row.set_text(self.settings_manager.get("client.log_dir"))
-        log_dir_button = Gtk.Button(icon_name="folder-open-symbolic")
-        log_dir_button.set_valign(Gtk.Align.CENTER)
-        log_dir_button.set_tooltip_text(_("Choose a folder"))
-        log_dir_button.connect("clicked", self.on_choose_log_dir_clicked)
-        self.log_dir_row.add_suffix(log_dir_button)
-        group_logging.add(self.log_dir_row)
 
         # --- User Commands Page (Placeholder) ---
         page_commands = Adw.PreferencesPage()
@@ -1470,8 +1420,6 @@ class SettingsDialog(Adw.Window):
         self.settings_manager.set("terminal.close_on_disconnect", self.close_on_disconnect_row.get_active())
         self.settings_manager.set("terminal.reconnect_prompt_username", self.reconnect_prompt_username_row.get_active())
         self.settings_manager.set("terminal.inherit_cwd_for_new_local_tab", self.inherit_cwd_row.get_active())
-        self.settings_manager.set("terminal.auto_save_log", self.auto_save_log_row.get_active())
-        self.settings_manager.set("terminal.log_skip_interactive_screens", self.log_skip_interactive_row.get_active())
 
         selected_idx = self.scheme_row.get_selected()
         base_scheme_key = _BASE_SCHEME_IDS[selected_idx]
@@ -1490,7 +1438,6 @@ class SettingsDialog(Adw.Window):
         self.settings_manager.set("client.ssh_path", self.ssh_path_row.get_text())
         self.settings_manager.set("client.telnet_path", self.telnet_path_row.get_text())
         self.settings_manager.set("client.sshpass_path", self.sshpass_path_row.get_text())
-        self.settings_manager.set("client.log_dir", self.log_dir_row.get_text().strip())
 
         # User commands
         user_commands = []
@@ -1582,25 +1529,6 @@ class SettingsDialog(Adw.Window):
 
         self.close()
 
-    def on_choose_log_dir_clicked(self, button):
-        """Shows a native folder chooser for the log directory setting."""
-        file_chooser = Gtk.FileChooserDialog(
-            title=_("Select Log Directory"),
-            transient_for=self,
-            action=Gtk.FileChooserAction.SELECT_FOLDER
-        )
-        file_chooser.add_button(_("Select"), Gtk.ResponseType.OK)
-        file_chooser.add_button(_("Cancel"), Gtk.ResponseType.CANCEL)
-        file_chooser.connect("response", self.on_log_dir_chosen)
-        file_chooser.present()
-
-    def on_log_dir_chosen(self, dialog, response):
-        if response == Gtk.ResponseType.OK:
-            gfile = dialog.get_file()
-            if gfile:
-                self.log_dir_row.set_text(gfile.get_path())
-        dialog.destroy()
-
     def on_command_edited(self, widget, path, text, column_index):
         """Saves the edited text in the user commands ListStore."""
         self.commands_store[path][column_index] = text
@@ -1651,9 +1579,6 @@ class SettingsDialog(Adw.Window):
             self.ssh_path_row.set_text(DEFAULT_SETTINGS["client.ssh_path"])
             self.telnet_path_row.set_text(DEFAULT_SETTINGS["client.telnet_path"])
             self.sshpass_path_row.set_text(DEFAULT_SETTINGS["client.sshpass_path"])
-            self.auto_save_log_row.set_active(DEFAULT_SETTINGS["terminal.auto_save_log"])
-            self.log_skip_interactive_row.set_active(DEFAULT_SETTINGS["terminal.log_skip_interactive_screens"])
-            self.log_dir_row.set_text(DEFAULT_SETTINGS["client.log_dir"])
             self.font_button.set_font(DEFAULT_SETTINGS["terminal.font"])
             
             default_scheme_key = DEFAULT_SETTINGS["terminal.color_scheme"]

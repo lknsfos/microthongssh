@@ -48,11 +48,6 @@ def _default_pointer_content():
     default_dir = "~/.config/microthongssh"
     return {
         "config_path": default_dir,
-        # Used by resolve_log_dir() as the 2nd fallback tier, below the
-        # client.log_dir setting and above CONFIG_DIR/logs. A "logs"
-        # subdirectory, not the bare config dir — session logs shouldn't
-        # sit directly alongside hosts.json/settings.json.
-        "terminal_logs_path": default_dir + "/logs",
     }
 
 
@@ -108,31 +103,3 @@ def _resolve_config_dir():
 
 
 CONFIG_DIR = _resolve_config_dir()
-
-
-def resolve_log_dir(explicit_dir=None):
-    """Fallback chain for where terminal session logs get stored:
-    1. explicit_dir — the client.log_dir setting, if the caller passed a
-       non-empty value (SettingsManager isn't imported here to avoid a
-       needless coupling; the caller hands in whatever it already has).
-    2. terminal_logs_path from the .config_path pointer file, if set.
-    3. CONFIG_DIR/logs — a subdirectory, not hosts.json/settings.json's own
-       directory directly.
-    Always returns a Path that exists (falling back a tier further on any
-    OSError, e.g. an unwritable configured directory)."""
-    default_log_dir = CONFIG_DIR / "logs"
-
-    candidate = (explicit_dir or "").strip()
-    if not candidate and _POINTER is not None:
-        candidate = (_POINTER.get("terminal_logs_path") or "").strip()
-
-    resolved = Path(candidate).expanduser() if candidate else default_log_dir
-    try:
-        resolved.mkdir(parents=True, exist_ok=True)
-        return resolved
-    except OSError as e:
-        if resolved == default_log_dir:
-            raise  # the default itself must already be usable at this point
-        logging.error(f"Log directory '{resolved}' isn't usable ({e}); falling back to {default_log_dir}")
-        default_log_dir.mkdir(parents=True, exist_ok=True)
-        return default_log_dir

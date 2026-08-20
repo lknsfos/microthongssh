@@ -1,4 +1,3 @@
 {
-    "config_path": "~/.config/microthongssh",
-    "terminal_logs_path": "~/.config/microthongssh/logs"
+    "config_path": "~/.config/microthongssh"
 }

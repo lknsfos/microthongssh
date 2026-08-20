@@ -57,7 +57,6 @@ HOST_CONFIG_TEMPLATE = {
     "forward_agent": False,
     "telnet_binary": False,
     "telnet_local_echo": False,
-    "save_log": False,
 }
 
 
