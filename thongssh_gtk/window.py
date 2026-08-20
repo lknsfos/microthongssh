@@ -2256,9 +2256,8 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             return
         # Gdk.Clipboard.set() boxes the string into a GValue and relies on
         # GDK's built-in text serializer — reported to silently not reach
-        # the system clipboard on Linux (see markdown_view.py's
-        # _on_copy_code_clicked, which hit the same thing first).
-        # new_for_bytes() sidesteps that entirely.
+        # the system clipboard on Linux. new_for_bytes() sidesteps that
+        # entirely.
         #
         # X11/Wayland actually have TWO independent selections, and a
         # terminal's paste shortcuts split across them: Ctrl+V/Ctrl+Shift+V
