@@ -22,7 +22,7 @@ import subprocess
 from gi.repository import Gtk, Adw, Gdk, GLib, Vte, Pango, Gio, GObject
 
 from .constants import APP_ID, COL_NAME, COL_TYPE, COL_ICON, COL_DATA, resource_path, __version__
-from .dialogs import InputDialog, HostDialog, GroupDialog, BatchCommandDialog, QuickyDialog # Removed SettingsDialog
+from .dialogs import InputDialog, HostDialog, GroupDialog, BatchCommandDialog # Removed SettingsDialog
 from .send_file import SendFileDialog, guess_remote_cwd
 from .config import load_and_migrate_config, save_config, CONFIG_DIR
 from .settings import SettingsManager
@@ -51,7 +51,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
     open_sessions = {}
     tab_data = {} # ✨ Store config for each tab widget
     last_clicked_tab = None # ✨ Store the last right-clicked tab for context menu actions
-    last_clicked_quicky_index = None # Store the last right-clicked Quicky's index for its context menu actions
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -114,15 +113,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         self.batch_command_button.connect("clicked", self.on_menu_batch_command)
         header_bar.pack_start(self.batch_command_button)
 
-        # Grouped with Batch Command, not the split-view buttons below —
-        # both act on/around the terminal's content, whereas split-view is
-        # purely about layout.
-        self.quickies_toggle_button = Gtk.ToggleButton(icon_name="media-seek-forward-symbolic")
-        self.quickies_toggle_button.set_tooltip_text(_("Toggle Quickies panel"))
-        self.quickies_toggle_button.set_active(self.settings_manager.get("quickies.enabled"))
-        self.quickies_toggle_button.connect("toggled", self.on_quickies_toggle_clicked)
-        header_bar.pack_start(self.quickies_toggle_button)
-
         header_bar.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
 
         # "view-dual-symbolic" renders as a literal open-book icon on some
@@ -159,12 +149,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         self.paned.set_vexpand(True)
         self.main_box.append(self.paned)
 
-        # --- Full Left Panel (Tree [+ optional Quickies]) ---
-        # left_panel always holds exactly one direct child — either
-        # hosts_box alone, or a Gtk.Paned(VERTICAL) of hosts_box/quickies_box
-        # (see _build_left_panel_root/_apply_left_panel_layout) — so
-        # on_toggle_sidebar and the width-tracking below, which only ever
-        # touch left_panel as a whole, need no changes for Quickies.
+        # --- Full Left Panel (Host Tree) ---
         self.left_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.left_panel.set_size_request(80, -1) # Small floor only — default width is computed later (see on_first_map)
         self.paned.set_start_child(self.left_panel)
@@ -174,15 +159,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         # goes into hosts_box instead — see the block starting at
         # "self.tree_scrolled_window = Gtk.ScrolledWindow()" below.
         self.hosts_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self._left_panel_root = None
-
-        # Ratio (not raw pixels — this Paned's own height varies with the
-        # window) of the hosts/Quickies divider, tracked continuously below
-        # and restored both across a Quickies off/on toggle (the Paned
-        # itself is rebuilt from scratch each time — see
-        # _build_left_panel_root/_apply_left_panel_layout) and across app
-        # restarts (see _on_close_request/_load_window_state).
-        self._last_quickies_split_ratio = self._load_window_state().get("quickies_split_ratio")
+        self.left_panel.append(self.hosts_box)
 
         # Continuously track the last dragged width (only while the sidebar
         # is actually visible — toggling it off via on_toggle_sidebar must
@@ -375,9 +352,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         # The collapse button is now in the HeaderBar
         self.hosts_box.append(button_box)
 
-        self._build_quickies_box()
-        self._apply_left_panel_layout()
-
         # --- Right Panel (Tabs, with up to 4-way split support) ---
         # Four persistent Gtk.Notebook "panes" are created up front and never
         # destroyed — the split-view buttons only ever reparent them into a
@@ -498,8 +472,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         state["maximized"] = maximized
         if getattr(self, "_last_left_panel_width", None):
             state["left_panel_width"] = self._last_left_panel_width
-        if getattr(self, "_last_quickies_split_ratio", None):
-            state["quickies_split_ratio"] = self._last_quickies_split_ratio
         logging.debug(f"Saving window state on close: {state}")
         self._save_window_state(state)
         return False # Allow the window to close
@@ -535,35 +507,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             padding: 0;
             min-width: 20px;
             min-height: 20px;
-        }
-        /* Visible divider between the host tree and Quickies panels (see
-           _build_left_panel_root) — two earlier attempts didn't read as a
-           real divider: a bare margin-gap was too subtle (both panels
-           share the same light background), and a single solid bar across
-           the whole handle just looked like a drop-shadow cast by the
-           panel above, not a deliberate boundary. A tiny linear-gradient
-           on the handle itself (line/gap/line in one strip) didn't work
-           out either — at only a few px tall it rendered as a blurred
-           smear, not two crisp lines; GTK's gradient rendering isn't
-           pixel-hard at that scale. What actually gives two distinct
-           lines is simpler: a real border on each panel's own facing
-           edge (thongssh-panel-divider-top/-bottom, applied in
-           _build_left_panel_root to whichever box ends up on which side),
-           with the handle's own natural thickness between them as the
-           gap. */
-        .thongssh-panel-divider-top {
-            border-bottom: 1px solid alpha(currentColor, 0.25);
-        }
-        .thongssh-panel-divider-bottom {
-            border-top: 1px solid alpha(currentColor, 0.25);
-        }
-        /* Quickies' Edit/Delete buttons — "flat" alone still keeps the
-           theme's normal button min-size (taller than a plain text line);
-           this shrinks the clickable box itself down to match. */
-        .quicky-tiny-button {
-            min-width: 20px;
-            min-height: 20px;
-            padding: 2px;
         }
         """
         if sys.platform == "darwin":
@@ -1190,475 +1133,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         else:
             self.hosts_box.reorder_child_after(self.search_bar, self.tree_scrolled_window)
 
-    def apply_quickies_search_position(self):
-        """Moves the Quickies search row (search entry + Add button, now
-        one and the same row — see _build_quickies_box) above or below the
-        snippet list per quickies.search_position ("top"/"bottom") — same
-        idea as apply_search_bar_position above, just relative to
-        quickies_scroller instead of tree_scrolled_window.
-
-        "top" already reads fine as-is: the row's own margin_top (see
-        _build_quickies_box) gives it breathing room from whatever's above
-        it, and quickies_box's own spacing puts a clean gap below it before
-        the list. "bottom" had no equivalent on its trailing edge though —
-        as the LAST child there, it sat flush against quickies_box's own
-        bottom edge with nothing to give it room, unlike every other
-        search box in the app. margin_bottom here (only in this branch,
-        cleared in the other) is that missing edge; the leading edge
-        already gets its gap for free from quickies_box's own spacing
-        against the scroller above it."""
-        position = self.settings_manager.get("quickies.search_position")
-        if position == "top":
-            self.quickies_box.reorder_child_after(self.quickies_search_row, None)
-            self.quickies_search_row.set_margin_bottom(0)
-        else:
-            self.quickies_box.reorder_child_after(self.quickies_search_row, self.quickies_scroller)
-            self.quickies_search_row.set_margin_bottom(6)
-
-    def on_quickies_search_changed(self, entry):
-        """Exact substring match (name or text, case-insensitive) first;
-        only falls back to the one-typo-tolerant fuzzy match (on the name)
-        if NOTHING in the list matched exactly — same two-tier approach as
-        the host tree search, just evaluated per-row via GtkListBox's own
-        filter mechanism instead of walking a tree."""
-        query = entry.get_text().strip()
-        self._quickies_search_query = query
-        if query:
-            query_lower = query.lower()
-            self._quickies_search_use_fuzzy = not any(
-                query_lower in f"{q.get('name', '')} {q.get('text', '')}".lower()
-                for q in self.quickies_items
-            )
-        else:
-            self._quickies_search_use_fuzzy = False
-        self.quickies_listbox.invalidate_filter()
-
-    def _quickies_filter_func(self, row):
-        query = getattr(self, "_quickies_search_query", "")
-        if not query:
-            return True
-        index = row.get_index()
-        if index < 0 or index >= len(self.quickies_items):
-            return True
-        quicky = self.quickies_items[index]
-        query_lower = query.lower()
-        if query_lower in f"{quicky.get('name', '')} {quicky.get('text', '')}".lower():
-            return True
-        if getattr(self, "_quickies_search_use_fuzzy", False):
-            threshold = self._fuzzy_search_threshold(len(query))
-            if threshold > 0 and self._fuzzy_edit_distance(query_lower, quicky.get("name", "").lower()) <= threshold:
-                return True
-        return False
-
-    def _build_quickies_box(self):
-        """The 'Quickies' section — a search row (doubling as the section's
-        only label, via its own placeholder text) above a scrollable list
-        of pre-written snippets; clicking one inserts it into the active
-        terminal (see on_quicky_row_activated)."""
-        self.quickies_items = list(self.settings_manager.get("quickies.items") or [])
-
-        self.quickies_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.quickies_box.set_vexpand(True)
-
-        # No standalone "Quickies" title row anymore — the search entry's
-        # own placeholder text ("Quickies") IS the section label, and Add
-        # moved from its own header button into this same row, packed at
-        # the end. One row instead of two, same information.
-        search_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        # Mirror image of button_box's fix above: as quickies_box's FIRST
-        # child, this naturally gets 0px gap from the Paned divider above it
-        # (box spacing only applies *between* siblings) but a real 6px gap
-        # below it (from quickies_box's own spacing, before the scroller) —
-        # so it visually hugs the divider. Matching that same 6px on top
-        # centers it the same way.
-        search_row.set_margin_top(6)
-
-        # Same look as the host search box: no magnifying-glass icon (its
-        # own dimmed placeholder is cue enough), position configurable
-        # (see apply_quickies_search_position), one-typo-tolerant fuzzy
-        # fallback (see _quickies_filter_func) — same fuzzy helpers the
-        # host tree search already uses. Placeholder reads "Quickies
-        # search" instead of plain "Search" now that it's also standing
-        # in for the removed title label.
-        self.quickies_search_entry = Gtk.SearchEntry()
-        self.quickies_search_entry.set_placeholder_text(_("Quickies search"))
-        self.quickies_search_entry.set_hexpand(True)
-        _quickies_search_leading_icon = self.quickies_search_entry.get_first_child()
-        if _quickies_search_leading_icon is not None:
-            _quickies_search_leading_icon.set_visible(False)
-        self.quickies_search_entry.connect("search-changed", self.on_quickies_search_changed)
-        search_row.append(self.quickies_search_entry)
-
-        add_quicky_btn = Gtk.Button(icon_name="list-add-symbolic")
-        add_quicky_btn.set_tooltip_text(_("Add Quicky"))
-        add_quicky_btn.set_valign(Gtk.Align.CENTER)
-        add_quicky_btn.connect("clicked", self.on_add_quicky_clicked)
-        search_row.append(add_quicky_btn)
-
-        self.quickies_search_row = search_row
-        self.quickies_box.append(search_row)
-
-        self.quickies_listbox = Gtk.ListBox()
-        self.quickies_listbox.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.quickies_listbox.connect("row-activated", self.on_quicky_row_activated)
-        self.quickies_listbox.set_filter_func(self._quickies_filter_func)
-
-        self.quickies_scroller = Gtk.ScrolledWindow()
-        self.quickies_scroller.set_vexpand(True)
-        self.quickies_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.quickies_scroller.set_child(self.quickies_listbox)
-        self.quickies_box.append(self.quickies_scroller)
-
-        self._refresh_quickies_listbox()
-        self.apply_quickies_search_position()
-
-    def _build_tiny_quicky_button(self, icon_name, tooltip):
-        """A genuinely small icon button — "flat" alone (or even
-        "flat"+"circular") still keeps GtkButton/Adwaita's normal min-size
-        padding, taller than a plain text line. Building the child image
-        directly (with an explicitly small pixel_size) and constraining the
-        button itself via CSS is what actually shrinks it down to sit
-        beside the Quicky name line instead of stretching that line to
-        match the button."""
-        button = Gtk.Button()
-        button.add_css_class("flat")
-        button.add_css_class("quicky-tiny-button")
-        image = Gtk.Image.new_from_icon_name(icon_name)
-        image.set_pixel_size(12)
-        button.set_child(image)
-        button.set_valign(Gtk.Align.CENTER)
-        button.set_tooltip_text(tooltip)
-        return button
-
-    def _refresh_quickies_listbox(self):
-        """Rebuilds quickies_listbox's rows from self.quickies_items. A
-        plain Gtk.ListBoxRow with a hand-built child, not Adw.ActionRow —
-        ActionRow always sizes its suffix buttons to the full row height
-        (title+subtitle combined), and the ask here is specifically for the
-        Edit/Delete buttons to sit compact, matching just the name line,
-        with the command preview as its own full-width line underneath
-        both the name AND the buttons."""
-        child = self.quickies_listbox.get_first_child()
-        while child is not None:
-            next_child = child.get_next_sibling()
-            self.quickies_listbox.remove(child)
-            child = next_child
-
-        for index, quicky in enumerate(self.quickies_items):
-            preview = quicky.get("text", "").replace("\n", " ").strip()
-
-            name_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-
-            # 1-based position — matches the quick-access shortcut (if any,
-            # first 10 only, see Settings -> Shortcuts -> Quickies) that
-            # runs/pastes this exact slot. Reordering is via the row's
-            # right-click menu (Move Up/Move Down), not a button here —
-            # same "not every action needs a permanently-visible button"
-            # reasoning as Delete below.
-            index_label = Gtk.Label(label=str(index + 1), xalign=0)
-            index_label.add_css_class("dim-label")
-            index_label.add_css_class("caption")
-            index_label.set_valign(Gtk.Align.CENTER)
-            name_line.append(index_label)
-
-            name_label = Gtk.Label(label=quicky.get("name", ""), xalign=0)
-            name_label.set_hexpand(True)
-            name_label.set_wrap(True)
-            name_label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            name_label.add_css_class("heading")
-            name_line.append(name_label)
-
-            # No Delete button here on purpose — a single misclick would
-            # silently drop a saved Quicky with no confirmation. Deleting is
-            # still available, just moved to the right-click menu (see
-            # on_quicky_right_click) instead of a one-click button.
-            edit_btn = self._build_tiny_quicky_button("document-edit-symbolic", _("Edit"))
-            edit_btn.connect("clicked", self.on_edit_quicky_clicked, index)
-            name_line.append(edit_btn)
-
-            # "Double" play icon (two triangles, like a fast-forward glyph)
-            # for the send-AND-run action — visually distinct at a glance
-            # from the single-triangle "just send" button next to it.
-            run_btn = self._build_tiny_quicky_button("media-seek-forward-symbolic", _("Send and Run"))
-            run_btn.connect("clicked", self.on_run_quicky_clicked, index)
-            name_line.append(run_btn)
-
-            insert_btn = self._build_tiny_quicky_button("media-playback-start-symbolic", _("Send"))
-            insert_btn.connect("clicked", self.on_insert_quicky_clicked, index)
-            name_line.append(insert_btn)
-
-            row_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-            row_box.set_margin_top(2)
-            row_box.set_margin_bottom(2)
-            row_box.set_margin_start(12)
-            row_box.set_margin_end(12)
-            row_box.append(name_line)
-
-            if preview:
-                preview_label = Gtk.Label(label=preview, xalign=0)
-                preview_label.set_wrap(True)
-                preview_label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-                preview_label.add_css_class("caption")
-                preview_label.add_css_class("dim-label")
-                row_box.append(preview_label)
-
-            row = Gtk.ListBoxRow()
-            row.set_child(row_box)
-            row.set_activatable(True)
-
-            right_click_gesture = Gtk.GestureClick.new()
-            right_click_gesture.set_button(Gdk.BUTTON_SECONDARY)
-            right_click_gesture.connect("pressed", self._on_right_press_guard)
-            right_click_gesture.connect("released", self.on_quicky_right_click)
-            row.add_controller(right_click_gesture)
-
-            self.quickies_listbox.append(row)
-
-    def _build_left_panel_root(self):
-        """hosts_box alone if Quickies is off; otherwise a Gtk.Paned(VERTICAL)
-        with hosts_box/quickies_box ordered per quickies.position. The
-        divider is freely draggable; its ratio is tracked continuously and
-        restored (see self._last_quickies_split_ratio) both here — since
-        this whole Paned is rebuilt from scratch on every Quickies off/on
-        toggle, see _apply_left_panel_layout — and across app restarts."""
-        if not self.settings_manager.get("quickies.enabled"):
-            self.hosts_box.set_margin_bottom(0)
-            self.hosts_box.remove_css_class("thongssh-panel-divider-top")
-            self.hosts_box.remove_css_class("thongssh-panel-divider-bottom")
-            return self.hosts_box
-
-        paned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
-        paned.set_vexpand(True)
-        # wide_handle gives the handle itself a bit more thickness, which
-        # doubles as the "gap" between the two divider lines below.
-        paned.set_wide_handle(True)
-
-        # thongssh-panel-divider-top/-bottom (defined in setup_css) draw a
-        # light line on whichever box's edge actually faces the divider —
-        # applied to the whole box, not a specific child inside it, so
-        # it's correct regardless of each box's own internal top/bottom
-        # search-position setting (whatever ends up at that edge — the
-        # host tree's Add/Remove buttons, or Quickies' search+Add row —
-        # gets the line right after it). Both classes are cleared from
-        # both boxes first since they're reused across position toggles.
-        for box in (self.hosts_box, self.quickies_box):
-            box.remove_css_class("thongssh-panel-divider-top")
-            box.remove_css_class("thongssh-panel-divider-bottom")
-            box.set_margin_bottom(0)
-
-        if self.settings_manager.get("quickies.position") == "above":
-            self.quickies_box.add_css_class("thongssh-panel-divider-top")
-            self.hosts_box.add_css_class("thongssh-panel-divider-bottom")
-            paned.set_start_child(self.quickies_box)
-            paned.set_end_child(self.hosts_box)
-        else:
-            self.hosts_box.add_css_class("thongssh-panel-divider-top")
-            self.quickies_box.add_css_class("thongssh-panel-divider-bottom")
-            paned.set_start_child(self.hosts_box)
-            paned.set_end_child(self.quickies_box)
-        paned.set_resize_start_child(True)
-        paned.set_resize_end_child(True)
-        paned.set_shrink_start_child(True)
-        paned.set_shrink_end_child(True)
-
-        def _track_quickies_split_ratio(*_args):
-            total = paned.get_height()
-            if total > 0:
-                self._last_quickies_split_ratio = paned.get_position() / total
-        paned.connect("notify::position", _track_quickies_split_ratio)
-
-        ratio = self._last_quickies_split_ratio
-        if ratio is not None:
-            # Same capped-retry-on-"map" pattern as ai_panel.py's
-            # chat_paned uses for the identical "wait for a real height"
-            # problem — an unbounded poll would spin a CPU core forever if
-            # this Paned somehow never gets mapped.
-            map_state = {"started": False}
-            def _on_map(_widget):
-                if map_state["started"]:
-                    return
-                map_state["started"] = True
-                attempts = [0]
-                def try_apply():
-                    total = paned.get_height()
-                    if total > 0:
-                        paned.set_position(int(total * ratio))
-                        return False
-                    attempts[0] += 1
-                    return attempts[0] < 30  # ~0.5s ceiling, then give up quietly
-                GLib.timeout_add(16, try_apply)
-            paned.connect("map", _on_map)
-
-        return paned
-
-    def _apply_left_panel_layout(self):
-        """Rebuilds left_panel's single child from current Quickies
-        settings — called on init, from the header toggle, and from
-        Settings' on_apply. Same swap-the-child-tree idiom as
-        _apply_pane_layout uses for the terminal split panes."""
-        if self._left_panel_root is not None:
-            if isinstance(self._left_panel_root, Gtk.Paned):
-                # Detach both children first — otherwise they'd still be
-                # parented to the about-to-be-discarded Paned and couldn't
-                # be reused in the next root.
-                self._left_panel_root.set_start_child(None)
-                self._left_panel_root.set_end_child(None)
-            self.left_panel.remove(self._left_panel_root)
-
-        self._left_panel_root = self._build_left_panel_root()
-        self.left_panel.append(self._left_panel_root)
-
-    def on_add_quicky_clicked(self, button):
-        self._open_quicky_dialog(None)
-
-    def on_insert_quicky_clicked(self, button, index):
-        self._insert_quicky_into_terminal(index, run=False)
-
-    def on_run_quicky_clicked(self, button, index):
-        self._insert_quicky_into_terminal(index, run=True)
-
-    def on_edit_quicky_clicked(self, button, index):
-        self._open_quicky_dialog(index)
-
-    def on_delete_quicky_clicked(self, button, index):
-        del self.quickies_items[index]
-        self._save_quickies()
-
-    def _move_quicky(self, index, direction):
-        """direction: -1 for up, +1 for down. No-op at either end of the
-        list rather than wrapping around — reordering past the edge isn't
-        an obviously-meaningful action, so it's simplest to just ignore it."""
-        new_index = index + direction
-        if not (0 <= index < len(self.quickies_items)) or not (0 <= new_index < len(self.quickies_items)):
-            return
-        self.quickies_items[index], self.quickies_items[new_index] = (
-            self.quickies_items[new_index],
-            self.quickies_items[index],
-        )
-        self._save_quickies()
-
-    def _open_quicky_dialog(self, index):
-        existing = self.quickies_items[index] if index is not None else None
-        dialog = QuickyDialog(self, existing)
-
-        def on_response(dialog, response):
-            if response == Gtk.ResponseType.OK:
-                name, text = dialog.get_data()
-                if name:
-                    if index is None:
-                        self.quickies_items.append({"name": name, "text": text})
-                    else:
-                        self.quickies_items[index] = {"name": name, "text": text}
-                    self._save_quickies()
-
-        dialog.connect("response", on_response)
-        dialog.present()
-
-    def _save_quickies(self):
-        """Persists immediately — Quickies edited from the panel take
-        effect right away, no separate Settings 'Apply' step (same as the
-        header toggle buttons)."""
-        self.settings_manager.set("quickies.items", self.quickies_items)
-        self.settings_manager.save()
-        self._refresh_quickies_listbox()
-
-    def on_quicky_row_activated(self, listbox, row):
-        self._insert_quicky_into_terminal(row.get_index(), run=False)
-
-    def _insert_quicky_into_terminal(self, index, run):
-        """Shared by double-click (row-activated, run=False — same as
-        before) and the row's Insert/Run buttons and context-menu entries.
-        run=True appends "\\n" so the command is fed to the shell and
-        executes immediately, instead of just sitting in the prompt."""
-        if index < 0 or index >= len(self.quickies_items):
-            return
-        terminal = self.get_active_terminal()
-        if terminal is None:
-            return
-        scrolled_term = self.get_active_terminal_widget()
-        host_config = self.tab_data.get(scrolled_term, {}).get("config", {})
-        text = self._render_template_text(self.quickies_items[index].get("text", ""), host_config)
-        if run:
-            text += "\n"
-        terminal.feed_child(text.encode("utf-8"))
-        # Without this, focus stays on whatever Quickies-panel widget was
-        # clicked (or wherever it was for a keyboard shortcut), so typing
-        # right after Send/Run did nothing until the terminal was clicked
-        # by hand — feed_child() injects text into the pty, it doesn't
-        # touch focus at all.
-        terminal.grab_focus()
-
-    def on_quicky_right_click(self, gesture, n_press, x, y):
-        """Shows the Quicky context menu — Insert/Run/Edit/Delete plus
-        "Send to Batch Command". Connected to 'released', same as the tab
-        and tree context menus, so the button is already up when the
-        popover grabs it."""
-        row = gesture.get_widget()
-        index = row.get_index()
-        if index < 0 or index >= len(self.quickies_items):
-            return
-        self.last_clicked_quicky_index = index
-
-        translated_x, translated_y = row.translate_coordinates(self, x, y)
-        rect = Gdk.Rectangle()
-        rect.x, rect.y, rect.width, rect.height = int(translated_x), int(translated_y), 1, 1
-        self.popover_quicky.set_pointing_to(rect)
-        self.popover_quicky.popup()
-
-    def on_menu_quicky_insert(self, action, param):
-        if self.last_clicked_quicky_index is not None:
-            self._insert_quicky_into_terminal(self.last_clicked_quicky_index, run=False)
-
-    def on_menu_quicky_run(self, action, param):
-        if self.last_clicked_quicky_index is not None:
-            self._insert_quicky_into_terminal(self.last_clicked_quicky_index, run=True)
-
-    def on_menu_quicky_edit(self, action, param):
-        if self.last_clicked_quicky_index is not None:
-            self._open_quicky_dialog(self.last_clicked_quicky_index)
-
-    def on_menu_quicky_delete(self, action, param):
-        if self.last_clicked_quicky_index is not None:
-            self.on_delete_quicky_clicked(None, self.last_clicked_quicky_index)
-
-    def on_menu_quicky_move_up(self, action, param):
-        if self.last_clicked_quicky_index is not None:
-            self._move_quicky(self.last_clicked_quicky_index, -1)
-
-    def on_menu_quicky_move_down(self, action, param):
-        if self.last_clicked_quicky_index is not None:
-            self._move_quicky(self.last_clicked_quicky_index, 1)
-
-    def on_menu_quicky_send_to_batch(self, action, param):
-        """Opens Batch Command with this Quicky's (template-rendered)
-        command already sitting in the command field, ready to send —
-        rather than the user having to retype or copy-paste it there."""
-        if self.last_clicked_quicky_index is None:
-            return
-        if not (0 <= self.last_clicked_quicky_index < len(self.quickies_items)):
-            return
-        scrolled_term = self.get_active_terminal_widget()
-        host_config = self.tab_data.get(scrolled_term, {}).get("config", {})
-        text = self._render_template_text(
-            self.quickies_items[self.last_clicked_quicky_index].get("text", ""), host_config
-        )
-        dialog = BatchCommandDialog(self)
-        dialog.command_buffer.set_text(text)
-        dialog.present()
-
-    def on_quickies_toggle_clicked(self, button):
-        self.settings_manager.set("quickies.enabled", button.get_active())
-        self.settings_manager.save()
-        self._apply_left_panel_layout()
-
-    def refresh_quickies_panel(self):
-        """Called by Settings' on_apply after quickies.items/position/
-        enabled change — rebuilds the live listbox and left_panel layout."""
-        self.quickies_items = list(self.settings_manager.get("quickies.items") or [])
-        self._refresh_quickies_listbox()
-        self.apply_quickies_search_position()
-        self._apply_left_panel_layout()
-
     def _fuzzy_edit_distance(self, query, text):
         """Minimum "optimal string alignment" distance between `query` and
         the best-matching substring of `text` — Levenshtein plus one extra
@@ -1900,21 +1374,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             self.on_toggle_search()
             return True
 
-        # Quick-access bindings for the first 10 Quickies (Settings ->
-        # Shortcuts -> Quickies), by position — Ctrl+1..9,0 to paste,
-        # Ctrl+Shift+1..9,0 to paste-and-run (slot 10 = the "0" key), same
-        # digit-key-regardless-of-layout resolution as the letter
-        # shortcuts above.
-        digit = self._resolve_physical_digit(keyval, keycode) if is_ctrl else None
-        if digit:
-            for i in range(1, 11):
-                if self._quicky_shortcut_matches(f"shortcuts.quicky_paste_{i}", is_ctrl, is_shift, digit):
-                    self._insert_quicky_into_terminal(i - 1, run=False)
-                    return True
-                if self._quicky_shortcut_matches(f"shortcuts.quicky_run_{i}", is_ctrl, is_shift, digit):
-                    self._insert_quicky_into_terminal(i - 1, run=True)
-                    return True
-
         return False
 
     def setup_global_menu(self, header_bar):
@@ -2094,39 +1553,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         action_tab_duplicate.connect("activate", self.on_menu_tab_duplicate)
         self.add_action(action_tab_duplicate)
 
-        # Quicky row context menu — acts on self.last_clicked_quicky_index
-        # (see on_quicky_right_click), same "shared popover + last-clicked"
-        # idiom as the tab context menu above.
-        action_quicky_insert = Gio.SimpleAction.new("quicky-insert", None)
-        action_quicky_insert.connect("activate", self.on_menu_quicky_insert)
-        self.add_action(action_quicky_insert)
-
-        action_quicky_run = Gio.SimpleAction.new("quicky-run", None)
-        action_quicky_run.connect("activate", self.on_menu_quicky_run)
-        self.add_action(action_quicky_run)
-
-        action_quicky_edit = Gio.SimpleAction.new("quicky-edit", None)
-        action_quicky_edit.connect("activate", self.on_menu_quicky_edit)
-        self.add_action(action_quicky_edit)
-
-        action_quicky_send_to_batch = Gio.SimpleAction.new("quicky-send-to-batch", None)
-        action_quicky_send_to_batch.connect("activate", self.on_menu_quicky_send_to_batch)
-        self.add_action(action_quicky_send_to_batch)
-
-        action_quicky_delete = Gio.SimpleAction.new("quicky-delete", None)
-        action_quicky_delete.connect("activate", self.on_menu_quicky_delete)
-        self.add_action(action_quicky_delete)
-
-        action_quicky_move_up = Gio.SimpleAction.new("quicky-move-up", None)
-        action_quicky_move_up.connect("activate", self.on_menu_quicky_move_up)
-        self.add_action(action_quicky_move_up)
-
-        action_quicky_move_down = Gio.SimpleAction.new("quicky-move-down", None)
-        action_quicky_move_down.connect("activate", self.on_menu_quicky_move_down)
-        self.add_action(action_quicky_move_down)
-
-        self.last_clicked_quicky_index = None
-
         # 2. Create GMenu (models)
 
         # Shared between the host-tree and tab menus below — a single
@@ -2174,25 +1600,14 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         tab_menu.append(_("Connect SSH"), "win.open-ssh-from-tab")
         tab_menu.append_submenu(_("Copy to Clipboard"), self.copy_host_menu)
 
-        quicky_menu = Gio.Menu()
-        quicky_menu.append(_("Insert into Terminal"), "win.quicky-insert")
-        quicky_menu.append(_("Run"), "win.quicky-run")
-        quicky_menu.append(_("Edit..."), "win.quicky-edit")
-        quicky_menu.append(_("Send to Batch Command"), "win.quicky-send-to-batch")
-        quicky_menu.append(_("Move Up"), "win.quicky-move-up")
-        quicky_menu.append(_("Move Down"), "win.quicky-move-down")
-        quicky_menu.append(_("Delete"), "win.quicky-delete")
-
         # 3. Create Popover (widgets)
         self.popover_host = Gtk.PopoverMenu.new_from_model(host_menu)
         self.popover_group = Gtk.PopoverMenu.new_from_model(group_menu)
         self.popover_terminal = Gtk.PopoverMenu.new_from_model(terminal_menu)
         self.popover_tab = Gtk.PopoverMenu.new_from_model(tab_menu)
-        self.popover_quicky = Gtk.PopoverMenu.new_from_model(quicky_menu)
         self.popover_host.set_parent(self) # Set parent once to the main window
         self.popover_terminal.connect("closed", self.on_popover_terminal_closed)
         self.popover_tab.set_parent(self)
-        self.popover_quicky.set_parent(self)
         self.popover_group.set_parent(self) # Set parent once to the main window
         self.popover_terminal.set_parent(self) # Attach to the main window
 
@@ -2661,9 +2076,9 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             if tab_label is not None:
                 tab_label.set_text(new_name)
             # Keep config["name"] in sync too — it's what $name in a
-            # Quicky/command template actually reads, and it was otherwise
-            # frozen at whatever directory the tab started in, never
-            # reflecting a `cd` afterwards.
+            # user-command template (_prepare_command) actually reads, and
+            # it was otherwise frozen at whatever directory the tab started
+            # in, never reflecting a `cd` afterwards.
             tab_info["config"]["name"] = new_name
         return True
 
@@ -3225,18 +2640,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         for terminal, _pid in self.open_sessions.values():
             self._apply_color_scheme_to_terminal(terminal, scheme_key)
 
-    def _render_template_text(self, template, host_config):
-        """Same $name/$host/$user substitution as _prepare_command, minus
-        its shlex.quote — used for plain text (inserted Quickies), never a
-        shell command line."""
-        if not template:
-            return ""
-        host_str = host_config.get("host") or ""  # see _prepare_command's comment — "host" can be present-but-null
-        user, _sep, host = host_str.rpartition('@')
-        for placeholder, value in {"$name": host_config.get("name", "") or "", "$host": host, "$user": user}.items():
-            template = template.replace(placeholder, value)
-        return template
-
     def _continue_session(self, config, username_from_prompt, existing_terminal_widget=None):
         """Second part of the logic, called AFTER getting the username."""
 
@@ -3652,38 +3055,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         elif Gdk.KEY_A <= keyval <= Gdk.KEY_Z:
             want_letter = chr(keyval).lower()
         return bool(is_ctrl) == want_ctrl and bool(is_shift) == want_shift and letter == want_letter
-
-    def _resolve_physical_digit(self, keyval, keycode):
-        """Digit-key counterpart to _resolve_latin_letter, same physical-
-        key-regardless-of-layout approach — needed for the quicky_paste_N/
-        quicky_run_N shortcuts (Ctrl+1..5 / Ctrl+Shift+1..5 by default)."""
-        if Gdk.KEY_0 <= keyval <= Gdk.KEY_9:
-            return chr(keyval)
-
-        display = self.get_display()
-        if display is None:
-            return None
-        success, _keys, keyvals = display.map_keycode(keycode)
-        if not success:
-            return None
-        for kv in keyvals:
-            if Gdk.KEY_0 <= kv <= Gdk.KEY_9:
-                return chr(kv)
-        return None
-
-    def _quicky_shortcut_matches(self, settings_key, is_ctrl, is_shift, digit):
-        """Digit counterpart to _shortcut_matches, for the quicky_paste_N/
-        quicky_run_N shortcuts — see that method for the general shape."""
-        accel = self.settings_manager.get(settings_key)
-        if not accel:
-            return False
-        success, keyval, mods = Gtk.accelerator_parse(accel)
-        if not success:
-            return False
-        want_ctrl = bool(mods & Gdk.ModifierType.CONTROL_MASK)
-        want_shift = bool(mods & Gdk.ModifierType.SHIFT_MASK)
-        want_digit = chr(keyval) if Gdk.KEY_0 <= keyval <= Gdk.KEY_9 else None
-        return bool(is_ctrl) == want_ctrl and bool(is_shift) == want_shift and digit == want_digit
 
     def on_terminal_key_pressed(self, controller, keyval, keycode, modifier):
         """Handles key presses directly on the Vte.Terminal widget."""

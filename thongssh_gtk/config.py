@@ -40,8 +40,8 @@ DEFAULT_CONFIG_DATA = {
 
 # Template for migration. Add ALL new fields here!
 # "name"/"host" default to "" (not None) — every reader downstream
-# (window.py's _prepare_command/_render_template_text, sftp_widget.py,
-# send_file.py) calls .rpartition('@')/checks '@' in ... on this value, and
+# (window.py's _prepare_command, sftp_widget.py, send_file.py) calls
+# .rpartition('@')/checks '@' in ... on this value, and
 # a None here throws AttributeError/TypeError deep in an otherwise-
 # successful connection (the SSH session itself can be up and working —
 # this is just a *later* rendering step, not the connect itself failing).

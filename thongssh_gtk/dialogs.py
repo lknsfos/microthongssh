@@ -711,95 +711,6 @@ class GroupDialog(ResponseDialog):
         return new_name, parent_iter
 
 
-class QuickyDialog(ResponseDialog):
-    """Add/edit a single Quicky: a name + a multi-line text snippet that
-    gets inserted — not executed — into the active terminal (see
-    ThongSSHWindow.on_quicky_row_activated)."""
-    def __init__(self, parent_window, existing=None):
-        super().__init__(transient_for=parent_window, modal=True)
-        self.set_default_size(420, 320)
-        is_edit_mode = existing is not None
-
-        header_bar = Adw.HeaderBar()
-        header_bar.set_title_widget(Adw.WindowTitle(
-            title=_("Edit Quicky") if is_edit_mode else _("Add Quicky")
-        ))
-
-        self.ok_button = Gtk.Button(label=_("Save") if is_edit_mode else _("Add"))
-        self.ok_button.add_css_class("suggested-action")
-        self.ok_button.connect("clicked", lambda w: self.response(Gtk.ResponseType.OK))
-        header_bar.pack_end(self.ok_button)
-
-        cancel_button = Gtk.Button(label=_("Cancel"))
-        cancel_button.connect("clicked", lambda w: self.response(Gtk.ResponseType.CANCEL))
-        header_bar.pack_start(cancel_button)
-
-        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        main_box.append(header_bar)
-
-        content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
-                               margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
-        main_box.append(content_box)
-        self.set_content(main_box)
-
-        self.name_entry = Gtk.Entry(text=existing.get("name", "") if existing else "")
-        self.name_entry.set_placeholder_text(_("Name"))
-        self.name_entry.connect("changed", self.on_validate)
-        content_box.append(self.name_entry)
-
-        # Multi-line, Ctrl+Enter-to-save — same pattern as
-        # BatchCommandDialog.command_view: plain Enter just inserts a
-        # newline, since a Quicky's own text can legitimately span lines.
-        self.text_view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        self.text_view.add_css_class("card")
-        self.text_view.set_top_margin(6)
-        self.text_view.set_bottom_margin(6)
-        self.text_view.set_left_margin(8)
-        self.text_view.set_right_margin(8)
-        self.text_buffer = self.text_view.get_buffer()
-        if existing:
-            self.text_buffer.set_text(existing.get("text", ""))
-
-        text_key_controller = Gtk.EventControllerKey.new()
-        text_key_controller.connect("key-pressed", self.on_text_key_pressed)
-        self.text_view.add_controller(text_key_controller)
-
-        text_scroller = Gtk.ScrolledWindow()
-        text_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        text_scroller.set_min_content_height(80)
-        text_scroller.set_max_content_height(200)
-        text_scroller.set_propagate_natural_height(True)
-        text_scroller.set_vexpand(True)
-        text_scroller.set_child(self.text_view)
-        content_box.append(text_scroller)
-
-        hint_label = Gtk.Label(
-            label=_("Available variables: $name, $host, $user"),
-            xalign=0, wrap=True, css_classes=["dim-label", "caption"]
-        )
-        content_box.append(hint_label)
-
-        self.on_validate()
-        self.name_entry.grab_focus()
-
-    def on_validate(self, *_args):
-        self.ok_button.set_sensitive(len(self.name_entry.get_text().strip()) > 0)
-
-    def on_text_key_pressed(self, controller, keyval, keycode, modifier):
-        is_ctrl = modifier & Gdk.ModifierType.CONTROL_MASK
-        if is_ctrl and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-            if self.ok_button.get_sensitive():
-                self.response(Gtk.ResponseType.OK)
-            return True
-        return False
-
-    def get_data(self):
-        name = self.name_entry.get_text().strip()
-        start, end = self.text_buffer.get_bounds()
-        text = self.text_buffer.get_text(start, end, False)
-        return name, text
-
-
 # --- CLASS: Settings Dialog ---
 class SettingsDialog(Adw.Window):
     def __init__(self, parent_window, settings_manager):
@@ -1059,110 +970,6 @@ class SettingsDialog(Adw.Window):
 
         group_commands.add(commands_box)
 
-        # --- Quickies Page (insert-not-execute text snippets — the header-
-        # bar button next to the split buttons is the same live on/off
-        # switch as the row below) ---
-        page_quickies = Adw.PreferencesPage()
-        page_quickies.set_title(_("Quickies"))
-        page_quickies.set_icon_name("insert-text-symbolic")
-
-        group_quickies_settings = Adw.PreferencesGroup(title=_("Panel"))
-        page_quickies.add(group_quickies_settings)
-
-        self.quickies_enabled_row = Adw.SwitchRow(
-            title=_("Enabled on start"),
-            subtitle=_("Whether the Quickies panel is shown when the app launches — same switch as the header-bar button")
-        )
-        self.quickies_enabled_row.set_active(self.settings_manager.get("quickies.enabled"))
-        group_quickies_settings.add(self.quickies_enabled_row)
-
-        quickies_position_model = Gtk.StringList.new([_("Above hosts"), _("Below hosts")])
-        self.quickies_position_row = Adw.ComboRow(title=_("Position"), model=quickies_position_model)
-        quickies_position_map = {"above": 0, "below": 1}
-        self.quickies_position_row.set_selected(
-            quickies_position_map.get(self.settings_manager.get("quickies.position"), 1)
-        )
-        group_quickies_settings.add(self.quickies_position_row)
-
-        quickies_search_position_model = Gtk.StringList.new([_("Top"), _("Bottom")])
-        self.quickies_search_position_row = Adw.ComboRow(title=_("Search bar position"), model=quickies_search_position_model)
-        quickies_search_position_map = {"top": 0, "bottom": 1}
-        self.quickies_search_position_row.set_selected(
-            quickies_search_position_map.get(self.settings_manager.get("quickies.search_position"), 1)
-        )
-        group_quickies_settings.add(self.quickies_search_position_row)
-
-        group_quickies_items = Adw.PreferencesGroup(title=_("Snippets"))
-        page_quickies.add(group_quickies_items)
-
-        # Same situation and same fix as User Commands' commands_box above
-        # (see its comment) — a plain Gtk.Box in a PreferencesGroup, sized
-        # explicitly since nothing here would otherwise ask for more room
-        # than its own modest content needs.
-        quickies_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True)
-        quickies_scrolled_view = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
-        quickies_scrolled_view.set_size_request(780, 220)
-
-        self.quickies_store = Gtk.ListStore(str, str)
-        for quicky in self.settings_manager.get("quickies.items"):
-            self.quickies_store.append([quicky.get("name", ""), quicky.get("text", "")])
-
-        self.quickies_view = Gtk.TreeView(model=self.quickies_store, hexpand=True)
-        # Drag rows to reorder — GtkTreeView's own built-in support, which
-        # physically reorders self.quickies_store's rows on drop, so
-        # on_apply's "for row in self.quickies_store" loop below already
-        # picks up the new order with no extra code.
-        self.quickies_view.set_reorderable(True)
-
-        # Position column — recomputed at render time from each row's
-        # actual current path (not stored data), so it stays correct
-        # through drag-reorder/add/remove with no manual renumbering.
-        # Only the first 10 have a keyboard shortcut (Settings ->
-        # Shortcuts -> Quickies), so it also visually shows which rows
-        # (if any) fall outside that range.
-        renderer_quicky_index = Gtk.CellRendererText()
-        col_quicky_index = Gtk.TreeViewColumn(_("#"))
-        col_quicky_index.pack_start(renderer_quicky_index, True)
-        col_quicky_index.set_cell_data_func(renderer_quicky_index, self._quicky_index_cell_data_func)
-        self.quickies_view.append_column(col_quicky_index)
-
-        renderer_quicky_name = Gtk.CellRendererText(editable=True)
-        renderer_quicky_name.connect("edited", self.on_quicky_row_edited, 0)
-        col_quicky_name = Gtk.TreeViewColumn(_("Name"), renderer_quicky_name, text=0)
-        self.quickies_view.append_column(col_quicky_name)
-
-        renderer_quicky_text = Gtk.CellRendererText(editable=True)
-        renderer_quicky_text.connect("edited", self.on_quicky_row_edited, 1)
-        col_quicky_text = Gtk.TreeViewColumn(_("Text"), renderer_quicky_text, text=1)
-        col_quicky_text.set_expand(True)  # the snippet body is what's worth seeing more of, not its name
-        self.quickies_view.append_column(col_quicky_text)
-
-        quickies_scrolled_view.set_child(self.quickies_view)
-        quickies_box.append(quickies_scrolled_view)
-
-        quickies_buttons_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.START)
-        quickies_add_button = Gtk.Button(icon_name="list-add-symbolic")
-        quickies_add_button.connect("clicked", self.on_add_quicky_row)
-        quickies_remove_button = Gtk.Button(icon_name="list-remove-symbolic")
-        quickies_remove_button.connect("clicked", self.on_remove_quicky_row)
-        quickies_buttons_box.append(quickies_add_button)
-        quickies_buttons_box.append(quickies_remove_button)
-        quickies_box.append(quickies_buttons_box)
-
-        quickies_note_label = Gtk.Label(
-            label=_(
-                "Drag rows to reorder — the first 10 get a keyboard shortcut "
-                "(Settings → Shortcuts → Quickies).\n"
-                "Inserted into the active terminal, not executed.\n"
-                "Available variables: $name, $host, $user"
-            ),
-            halign=Gtk.Align.START,
-            css_classes=["dim-label"]
-        )
-        quickies_box.append(quickies_note_label)
-
-        group_quickies_items.add(quickies_box)
-
         # --- General Page (app icon, host tree look & feel, debug logging) ---
         page_interface = Adw.PreferencesPage()
         page_interface.set_title(_("General"))
@@ -1272,54 +1079,6 @@ class SettingsDialog(Adw.Window):
             group_shortcuts.add(row)
             self._shortcut_pickers[key] = picker
 
-        # --- Quickies shortcuts: Ctrl+1..5 (paste) / Ctrl+Shift+1..5 (run)
-        # for the first 5 Quickies, by position in the panel. A plain
-        # per-item ActionRow list (like the group above) would mean 5 rows
-        # x 2 pickers x 2 clear buttons = a lot of vertical space for
-        # something meant to be glanced at once — a compact grid instead,
-        # one row per Quicky slot, "Paste"/"Run" as column headers.
-        group_quickies_shortcuts = Adw.PreferencesGroup(
-            title=_("Quickies"),
-            description=_(
-                "Quick-access bindings for the first 10 Quickies, by their "
-                "position in the panel (slot 10 uses the \"0\" key) — Paste "
-                "inserts without running (same as Send ▶), Run inserts and "
-                "executes (same as Send and Run ⏩)."
-            ),
-        )
-        page_shortcuts.add(group_quickies_shortcuts)
-
-        quickies_grid = Gtk.Grid(row_spacing=6, column_spacing=12)
-        quickies_grid.set_margin_top(6)
-        quickies_grid.set_margin_bottom(6)
-        quickies_grid.set_margin_start(12)
-        quickies_grid.set_margin_end(12)
-
-        paste_header = Gtk.Label(label=_("Paste"))
-        paste_header.add_css_class("heading")
-        run_header = Gtk.Label(label=_("Run"))
-        run_header.add_css_class("heading")
-        quickies_grid.attach(paste_header, 1, 0, 1, 1)
-        quickies_grid.attach(run_header, 2, 0, 1, 1)
-
-        for i in range(1, 11):
-            index_label = Gtk.Label(label=str(i))
-            index_label.set_halign(Gtk.Align.START)
-            index_label.add_css_class("dim-label")
-            quickies_grid.attach(index_label, 0, i, 1, 1)
-
-            for col, action in ((1, "paste"), (2, "run")):
-                key = f"shortcuts.quicky_{action}_{i}"
-                picker = ShortcutPicker(self.settings_manager.get(key))
-                picker.set_valign(Gtk.Align.CENTER)
-                cell = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-                cell.append(picker)
-                cell.append(self._build_clear_shortcut_button(picker))
-                quickies_grid.attach(cell, col, i, 1, 1)
-                self._shortcut_pickers[key] = picker
-
-        group_quickies_shortcuts.add(quickies_grid)
-
         # --- SFTP Page ---
         page_sftp = Adw.PreferencesPage()
         page_sftp.set_title(_("SFTP"))
@@ -1371,7 +1130,6 @@ class SettingsDialog(Adw.Window):
         self.stack.add_titled_with_icon(page_shortcuts, "shortcuts", _("Shortcuts"), "preferences-desktop-keyboard-shortcuts-symbolic")
         self.stack.add_titled_with_icon(page_terminal, "terminal", _("Terminal"), "utilities-terminal-symbolic")
         self.stack.add_titled_with_icon(page_commands, "commands", _("User Commands"), "document-edit-symbolic")
-        self.stack.add_titled_with_icon(page_quickies, "quickies", _("Quickies"), "insert-text-symbolic")
         self.stack.add_titled_with_icon(page_sftp, "sftp", _("SFTP"), "folder-remote-symbolic")
 
         for page in (page_terminal, page_sftp, page_commands, page_interface, page_shortcuts):
@@ -1450,23 +1208,6 @@ class SettingsDialog(Adw.Window):
         # after commands were added show a truncated/scrolled popover.
         self.parent_window.build_user_commands_menu()
 
-        # Quickies
-        self.settings_manager.set("quickies.enabled", self.quickies_enabled_row.get_active())
-        quickies_position_map_rev = {0: "above", 1: "below"}
-        self.settings_manager.set(
-            "quickies.position",
-            quickies_position_map_rev.get(self.quickies_position_row.get_selected(), "below")
-        )
-        quickies_search_position_map_rev = {0: "top", 1: "bottom"}
-        self.settings_manager.set(
-            "quickies.search_position",
-            quickies_search_position_map_rev.get(self.quickies_search_position_row.get_selected(), "bottom")
-        )
-        quickies_items = []
-        for row in self.quickies_store:
-            quickies_items.append({"name": row[0], "text": row[1]})
-        self.settings_manager.set("quickies.items", quickies_items)
-
         self.settings_manager.set("sftp.local_default_path", self.sftp_path_row.get_text())
         sort_col_map_rev = {0: "name", 1: "size", 2: "date"}
         self.settings_manager.set("sftp.local_default_sort_column", sort_col_map_rev.get(self.sftp_sort_col_row.get_selected(), "name"))
@@ -1507,11 +1248,6 @@ class SettingsDialog(Adw.Window):
         # gets recolored immediately, not just the next new tab.
         self.parent_window.apply_terminal_color_scheme_to_all()
 
-        # And for Quickies — rebuild
-        # the live panel's listbox and left-panel layout from the new items/position.
-        self.parent_window.quickies_toggle_button.set_active(self.quickies_enabled_row.get_active())
-        self.parent_window.refresh_quickies_panel()
-
         # Apply the icon change immediately — the window's own icon, the
         # macOS Dock icon (About dialog just reads the setting fresh next
         # time it's opened, no extra work needed there), and the GNOME
@@ -1544,29 +1280,6 @@ class SettingsDialog(Adw.Window):
         if tree_iter:
             model.remove(tree_iter)
 
-    def _quicky_index_cell_data_func(self, column, cell, model, tree_iter, data):
-        """Renders a row's 1-based position, read fresh from its actual
-        current path — not stored data — so it's always correct after a
-        drag-reorder/add/remove with no manual renumbering anywhere."""
-        index = model.get_path(tree_iter).get_indices()[0] + 1
-        cell.set_property("text", str(index))
-
-    def on_quicky_row_edited(self, widget, path, text, column_index):
-        """Saves the edited text in the Quickies ListStore."""
-        self.quickies_store[path][column_index] = text
-
-    def on_add_quicky_row(self, button):
-        """Adds a new empty row to the Quickies list."""
-        self.quickies_store.append([_("New Quicky"), ""])
-
-    def on_remove_quicky_row(self, button):
-        """Removes the selected row from the Quickies list."""
-        selection = self.quickies_view.get_selection()
-        model, tree_iter = selection.get_selected()
-        if tree_iter:
-            model.remove(tree_iter)
-
-
     def on_reset(self, button):
         """Reset the settings on the current page to their default values."""
         current_page_name = self.stack.get_visible_child_name()
@@ -1592,13 +1305,6 @@ class SettingsDialog(Adw.Window):
             default_commands = DEFAULT_SETTINGS.get("user_commands", [])
             for cmd in default_commands:
                 self.commands_store.append([cmd.get("name", ""), cmd.get("command", "")])
-        elif current_page_name == "quickies":
-            self.quickies_enabled_row.set_active(DEFAULT_SETTINGS["quickies.enabled"])
-            self.quickies_position_row.set_selected({"above": 0, "below": 1}.get(DEFAULT_SETTINGS["quickies.position"], 1))
-            self.quickies_search_position_row.set_selected({"top": 0, "bottom": 1}.get(DEFAULT_SETTINGS["quickies.search_position"], 1))
-            self.quickies_store.clear()
-            for quicky in DEFAULT_SETTINGS.get("quickies.items", []):
-                self.quickies_store.append([quicky.get("name", ""), quicky.get("text", "")])
         elif current_page_name == "sftp":
             self.sftp_path_row.set_text(DEFAULT_SETTINGS["sftp.local_default_path"])
             sort_col_map = {"name": 0, "size": 1, "date": 2}
