@@ -113,32 +113,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         self.batch_command_button.connect("clicked", self.on_menu_batch_command)
         header_bar.pack_start(self.batch_command_button)
 
-        header_bar.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-
-        # "view-dual-symbolic" renders as a literal open-book icon on some
-        # icon themes (Yaru, at least) — no relation to splitting a view.
-        # System icon themes don't have a clean "2 equal panes" icon in the
-        # same visual language as "view-grid-symbolic" (used below for the
-        # 4-way split) — a CSS-rotated stand-in looked lopsided rotated —
-        # so these two are bundled app icons instead (icons/split-*.svg),
-        # drawn to match view-grid-symbolic's own style: same bordered-
-        # square look, just 2 cells instead of 4. No rotation trick needed
-        # since each is its own native drawing.
-        self.split_vertical_btn = Gtk.Button(icon_name="split-columns-symbolic")
-        self.split_vertical_btn.set_tooltip_text(_("Split view left/right"))
-        self.split_vertical_btn.connect("clicked", lambda w: self.on_split_button_clicked("vertical"))
-        header_bar.pack_start(self.split_vertical_btn)
-
-        self.split_horizontal_btn = Gtk.Button(icon_name="split-rows-symbolic")
-        self.split_horizontal_btn.set_tooltip_text(_("Split view top/bottom"))
-        self.split_horizontal_btn.connect("clicked", lambda w: self.on_split_button_clicked("horizontal"))
-        header_bar.pack_start(self.split_horizontal_btn)
-
-        self.split_grid_btn = Gtk.Button(icon_name="view-grid-symbolic")
-        self.split_grid_btn.set_tooltip_text(_("Split view into 4"))
-        self.split_grid_btn.connect("clicked", lambda w: self.on_split_button_clicked("grid"))
-        header_bar.pack_start(self.split_grid_btn)
-
         self.paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self.paned.set_resize_start_child(False)
         # Shrinkable (not just draggable-wider) — the old fixed 300px floor
@@ -172,11 +146,9 @@ class ThongSSHWindow(Adw.ApplicationWindow):
                 self._last_left_panel_width = self.paned.get_position()
         self.paned.connect("notify::position", _track_left_panel_width)
 
-        # Permanent end child of self.paned — the actual per-split-mode
-        # widget tree (see _apply_pane_layout) is swapped in and out as
-        # *its* child, so overlaid widgets (currently just the in-terminal
-        # find bar, see _build_find_window) stay anchored to a fixed spot
-        # regardless of which split layout is showing underneath.
+        # Permanent end child of self.paned — self.notebook is set as its
+        # child below, so overlaid widgets (currently just the in-terminal
+        # find bar, see _build_find_window) stay anchored to a fixed spot.
         self.terminal_overlay = Gtk.Overlay()
         self.terminal_overlay.set_hexpand(True)
         self.terminal_overlay.set_vexpand(True)
@@ -352,17 +324,9 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         # The collapse button is now in the HeaderBar
         self.hosts_box.append(button_box)
 
-        # --- Right Panel (Tabs, with up to 4-way split support) ---
-        # Four persistent Gtk.Notebook "panes" are created up front and never
-        # destroyed — the split-view buttons only ever reparent them into a
-        # different Gtk.Paned tree and move pages between them, so terminal
-        # PIDs / SFTP connections / tab_data entries (keyed by page widget)
-        # stay valid across split/merge/orientation changes.
-        self.split_mode = None  # None | 'vertical' | 'horizontal' | 'grid'
-        self.pane_notebooks = [self._create_pane_notebook() for _ in range(4)]
-        self.active_pane = None
-        self._set_active_pane(self.pane_notebooks[0])
-        self._apply_pane_layout()
+        # --- Right Panel (Tabs) ---
+        self.notebook = self._create_notebook()
+        self.terminal_overlay.set_child(self.notebook)
 
         self.connect("map", self.on_first_map)
 
@@ -485,14 +449,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         }
         menuitem > label[label^="<b>&gt;_</b>"] {
             -gtk-icon-source: none;
-        }
-        .thongssh-active-pane {
-            /* box-shadow (not border!) — a border adds to the widget's size
-               requisition, which made the pane visibly grow/jump in the
-               Paned the instant it became active. box-shadow is paint-only.
-               Kept thin and low-opacity on purpose — this is meant to be a
-               subtle hint of which pane is active, not a hard outline. */
-            box-shadow: inset 0 0 0 1px alpha(@accent_color, 0.35);
         }
         /* Compact tab headers — the theme's own default notebook-tab
            padding plus a full-size flat button for the close "x" adds up
@@ -684,23 +640,9 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         # Icon column + expander indent + row/window padding allowance.
         return max(200, min(600, max_text_width + 80))
 
-    # --- Split-pane layout (up to 4 independent tab notebooks) ---
-    #
-    # Slots: 0=top-left (also "single"/"left"/"top"), 1=top-right (also
-    # "right" in a 2-way vertical split), 2=bottom-left (also "bottom" in a
-    # 2-way horizontal split), 3=bottom-right (grid only).
-    #
-    # Invariant: whenever split_mode is 'vertical' or 'horizontal' (a 2-way
-    # split), the two live notebooks are always pane_notebooks[0] and [1] —
-    # only the Paned orientation differs. This is what lets switching
-    # between vertical/horizontal just re-orient the same two panes with no
-    # tab movement at all.
-
-    def _create_pane_notebook(self):
-        """Builds one persistent tab-notebook 'pane'. All 4 are created once
-        in __init__ and only ever reparented/emptied — never destroyed — so
-        widgets keyed in open_sessions/tab_data stay valid across layout
-        changes."""
+    def _create_notebook(self):
+        """Builds the window's single tab-notebook, holding every tab
+        directly."""
         notebook = Gtk.Notebook()
         notebook.set_scrollable(True)
         notebook.set_vexpand(True)
@@ -709,44 +651,22 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         notebook.set_margin_start(6)
         notebook.connect("notify::page", self.update_menu_sensitivity)
 
-        # Cross-pane tab movement is a fully custom drag: a Gtk.DragSource on
+        # Tab drag-to-reorder is a fully custom drag: a Gtk.DragSource on
         # each tab label (added in _create_tab_label) hands off a plain
-        # string tab-id, and this DropTarget looks the widget back up by it.
-        # Earlier this used Gtk.Notebook's own tab-detachable + a DropTarget
-        # typed for Gtk.NotebookPage — reliable on Linux, but that custom
-        # GObject payload didn't survive the drag round-trip on macOS's
-        # Quartz backend: the source notebook would visually drop the tab
-        # (assuming the transfer succeeded) while the drop side never
-        # actually received it, leaving it orphaned until some unrelated
-        # redraw resynced the view and it "came back". A plain string is
-        # the one payload type every GDK backend's DnD implementation
-        # handles the same way, so there's no cross-platform quirk left to
-        # trip over here.
+        # string tab-id, and this DropTarget looks the widget back up by it
+        # and reorders by drop position (see _on_tab_drop). Earlier this
+        # used Gtk.Notebook's own tab-detachable + a DropTarget typed for
+        # Gtk.NotebookPage — reliable on Linux, but that custom GObject
+        # payload didn't survive the drag round-trip on macOS's Quartz
+        # backend: the source would visually drop the tab (assuming the
+        # transfer succeeded) while the drop side never actually received
+        # it, leaving it orphaned until some unrelated redraw resynced the
+        # view and it "came back". A plain string is the one payload type
+        # every GDK backend's DnD implementation handles the same way, so
+        # there's no cross-platform quirk left to trip over here.
         drop_target = Gtk.DropTarget.new(str, Gdk.DragAction.MOVE)
-        drop_target.connect("drop", self._on_pane_tab_drop, notebook)
+        drop_target.connect("drop", self._on_tab_drop)
         notebook.add_controller(drop_target)
-
-        # Track "last interacted-with pane" as the active one. This used to
-        # rely solely on keyboard-focus "enter" (below), acting here only for
-        # a click on a pane with zero pages (nothing inside it to focus). But
-        # on GNOME/Wayland, rapidly alternating clicks between two panes can
-        # make the focus-enter notification lag or get dropped, leaving
-        # active_pane stuck on whichever pane last reliably reported it — so
-        # this now fires on every press, in capture phase, as a passive
-        # observer (never claims/denies the sequence) that can't interfere
-        # with clicks meant for a tab, a terminal, or anything else already
-        # inside the notebook.
-        click_controller = Gtk.GestureClick.new()
-        click_controller.set_button(0)  # any button
-        click_controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        def on_pane_pressed(gesture, n_press, x, y, nb=notebook):
-            self._set_active_pane(nb)
-        click_controller.connect("pressed", on_pane_pressed)
-        notebook.add_controller(click_controller)
-
-        focus_controller = Gtk.EventControllerFocus.new()
-        focus_controller.connect("enter", lambda c, nb=notebook: self._set_active_pane(nb))
-        notebook.add_controller(focus_controller)
 
         # "+" new-local-terminal button, packed as the notebook's own END
         # action widget. GTK draws this inside the real tab strip itself,
@@ -758,7 +678,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         new_local_btn = Gtk.Button(icon_name="list-add-symbolic")
         new_local_btn.set_tooltip_text(_("New local terminal"))
         new_local_btn.add_css_class("flat")
-        new_local_btn.connect("clicked", self._on_new_local_terminal_clicked, notebook)
+        new_local_btn.connect("clicked", self._on_new_local_terminal_clicked)
         notebook.set_action_widget(new_local_btn, Gtk.PackType.END)
         new_local_btn.set_visible(True)
 
@@ -782,20 +702,20 @@ class ThongSSHWindow(Adw.ApplicationWindow):
 
         return notebook
 
-    def _on_new_local_terminal_clicked(self, button, notebook):
-        """Opens a new local-terminal tab in this pane. If
+    def _on_new_local_terminal_clicked(self, button):
+        """Opens a new local-terminal tab. If
         terminal.inherit_cwd_for_new_local_tab is on (the default), starts
-        in the same directory as this pane's currently active tab, IF that
-        tab is itself a local terminal (read via /proc/<pid>/cwd — the
-        actual live cwd of its shell, not just wherever it started out) —
+        in the same directory as the currently active tab, IF that tab is
+        itself a local terminal (read via /proc/<pid>/cwd — the actual
+        live cwd of its shell, not just wherever it started out) —
         otherwise, or with the setting off, falls back to $HOME. Named
         "local: <dir>" (short form: "~" for home, or the last path
         component otherwise) so several local tabs stay distinguishable at
         a glance."""
         cwd = os.environ.get("HOME", os.path.expanduser("~"))
-        current_page = notebook.get_current_page()
+        current_page = self.notebook.get_current_page()
         if current_page != -1 and self.settings_manager.get("terminal.inherit_cwd_for_new_local_tab"):
-            page_widget = notebook.get_nth_page(current_page)
+            page_widget = self.notebook.get_nth_page(current_page)
             info = self.tab_data.get(page_widget)
             if info and info.get("type") == "terminal" and info.get("config", {}).get("protocol") == "local":
                 session = self.open_sessions.get(page_widget)
@@ -807,54 +727,37 @@ class ThongSSHWindow(Adw.ApplicationWindow):
                         pass  # e.g. macOS (no /proc), or the process already exited
 
         label = self._dir_short_label(cwd)
-        self._set_active_pane(notebook)
         self.start_session({"name": f"local: {label}", "protocol": "local", "cwd": cwd})
 
-    def _on_pane_tab_drop(self, drop_target, value, x, y, dest_notebook):
-        """Accepts a tab dragged from another pane, OR reordered within the
-        same one — both handled here now, by drop position. `value` is the
-        plain string tab-id from the drag source's 'prepare' callback in
-        _create_tab_label.
+    def _on_tab_drop(self, drop_target, value, x, y):
+        """Reorders a tab within the notebook by drop position. `value` is
+        the plain string tab-id from the drag source's 'prepare' callback
+        in _create_tab_label.
 
         This used to assume Gtk.Notebook's own tab_reorderable handled
-        same-notebook drags natively, before this handler ever saw them.
-        In practice, having our own Gtk.DragSource on the same tab-label
-        widget (needed for cross-pane moves, see _create_tab_label) claims
+        drags natively, before this handler ever saw them. In practice,
+        having our own Gtk.DragSource on the same tab-label widget claims
         every drag gesture first, so the notebook's built-in reorder-drag
-        never gets a chance to fire at all — same-notebook drags always
-        ended up here anyway, and were silently dropped by the old
-        src_notebook-is-dest_notebook early return. Reordering is done by
-        hand below instead, using the drop's x position."""
+        never gets a chance to fire at all — drags always ended up here
+        anyway. Reordering is done by hand below instead, using the drop's
+        x position."""
         child = self._find_page_widget_by_id(value)
         if child is None:
             return False
-        src_notebook = self._find_notebook_for_page_widget(child)
-        if src_notebook is None:
+        current_index = self.notebook.page_num(child)
+        if current_index == -1:
             return False
 
-        target_index = self._tab_index_at_x(dest_notebook, x)
-
-        if src_notebook is dest_notebook:
-            current_index = dest_notebook.page_num(child)
-            # reorder_child's position is "the index after this child is
-            # pulled out of the list" — dropping past its own old slot
-            # needs shifting back by one to land where the cursor actually is.
-            if target_index > current_index:
-                target_index -= 1
-            if target_index == current_index:
-                return False  # dropped back where it already was — no-op
-            dest_notebook.reorder_child(child, target_index)
-            dest_notebook.set_current_page(dest_notebook.page_num(child))
-            return True
-
-        tab_label = src_notebook.get_tab_label(child)
-        # detach_tab() (not remove_page()) so the source notebook knows this
-        # was consumed by a drop rather than cancelled mid-drag.
-        src_notebook.detach_tab(child)
-        dest_notebook.insert_page(child, tab_label, target_index)
-        self._mark_tab_draggable(dest_notebook, child)
-        dest_notebook.set_current_page(dest_notebook.page_num(child))
-        self._set_active_pane(dest_notebook)
+        target_index = self._tab_index_at_x(self.notebook, x)
+        # reorder_child's position is "the index after this child is
+        # pulled out of the list" — dropping past its own old slot needs
+        # shifting back by one to land where the cursor actually is.
+        if target_index > current_index:
+            target_index -= 1
+        if target_index == current_index:
+            return False  # dropped back where it already was — no-op
+        self.notebook.reorder_child(child, target_index)
+        self.notebook.set_current_page(self.notebook.page_num(child))
         return True
 
     def _tab_index_at_x(self, notebook, x):
@@ -869,222 +772,37 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         return notebook.get_n_pages()
 
     def _mark_tab_draggable(self, notebook, child):
-        """Tab movement — both reordering within one notebook and moving to
-        a different pane — is handled entirely by hand via the custom
-        DragSource/DropTarget pair (see _create_tab_label /
-        _create_pane_notebook / _on_pane_tab_drop), not Gtk.Notebook's own
-        tab-reorderable: the two can't coexist on the same tab-label widget
-        without one silently winning every gesture (see _on_pane_tab_drop's
-        docstring), so this is deliberately left off rather than fought with."""
+        """Tab reordering is handled entirely by hand via the custom
+        DragSource/DropTarget pair (see _create_tab_label / _create_notebook
+        / _on_tab_drop), not Gtk.Notebook's own tab-reorderable: the two
+        can't coexist on the same tab-label widget without one silently
+        winning every gesture (see _on_tab_drop's docstring), so this is
+        deliberately left off rather than fought with."""
         notebook.set_tab_reorderable(child, False)
-
-    def _set_active_pane(self, notebook):
-        if self.active_pane is notebook:
-            return
-        if self.active_pane is not None:
-            self.active_pane.remove_css_class("thongssh-active-pane")
-        self.active_pane = notebook
-        notebook.add_css_class("thongssh-active-pane")
-        self._sync_find_target_terminal()
-
-    def _get_active_notebook(self):
-        """The pane new tabs should open into / menu actions should target."""
-        if self.active_pane not in self.pane_notebooks:
-            self._set_active_pane(self.pane_notebooks[0])
-        return self.active_pane
-
-    def _find_notebook_for_page_widget(self, widget):
-        """Which pane currently holds this tab's content widget, if any."""
-        for nb in self.pane_notebooks:
-            if nb.page_num(widget) != -1:
-                return nb
-        return None
 
     def _find_page_widget_by_id(self, tab_id):
         """Reverse of the id(child) string handed off by a tab's DragSource
-        in _create_tab_label — finds the actual content widget by scanning
-        all panes. The id is only ever resolved while the drag that produced
-        it is still in flight, and the widget stays alive (still parented in
-        its source notebook) for that whole time, so id() collisions aren't
-        a concern here."""
-        for nb in self.pane_notebooks:
-            for i in range(nb.get_n_pages()):
-                child = nb.get_nth_page(i)
-                if str(id(child)) == tab_id:
-                    return child
+        in _create_tab_label — finds the actual content widget. The id is
+        only ever resolved while the drag that produced it is still in
+        flight, and the widget stays alive (still parented in the
+        notebook) for that whole time, so id() collisions aren't a concern
+        here."""
+        for i in range(self.notebook.get_n_pages()):
+            child = self.notebook.get_nth_page(i)
+            if str(id(child)) == tab_id:
+                return child
         return None
 
-    def _find_pane_by_tab_label(self, tab_label_box):
-        """Which pane owns the tab whose label widget is tab_label_box, and
-        that tab's content widget. Needed because a tab label's gestures
-        (right-click menu, scroll-to-switch) don't know which of the up to 4
-        notebooks they currently live in — tabs can move between panes."""
-        for nb in self.pane_notebooks:
-            for i in range(nb.get_n_pages()):
-                child = nb.get_nth_page(i)
-                if nb.get_tab_label(child) == tab_label_box:
-                    return nb, child
-        return None, None
-
-    def _get_region_options(self):
-        """The (key, label) pane regions selectable for the current split
-        mode — used by BatchCommandDialog's div filter. Empty when there's
-        only one pane (nothing to filter by)."""
-        if self.split_mode == "vertical":
-            return [("left", _("Left")), ("right", _("Right"))]
-        elif self.split_mode == "horizontal":
-            return [("top", _("Top")), ("bottom", _("Bottom"))]
-        elif self.split_mode == "grid":
-            return [
-                ("top-left", _("Top-Left")), ("top-right", _("Top-Right")),
-                ("bottom-left", _("Bottom-Left")), ("bottom-right", _("Bottom-Right")),
-            ]
-        return []
-
-    def _pane_region_label(self, notebook):
-        """Maps a pane notebook to its region key under the current split
-        mode (see _get_region_options). None if there's nothing to filter."""
-        if notebook is None or self.split_mode is None:
-            return None
-        p0, p1, p2, p3 = self.pane_notebooks
-        if self.split_mode == "vertical":
-            return {p0: "left", p1: "right"}.get(notebook)
-        elif self.split_mode == "horizontal":
-            return {p0: "top", p1: "bottom"}.get(notebook)
-        elif self.split_mode == "grid":
-            return {p0: "top-left", p1: "top-right", p2: "bottom-left", p3: "bottom-right"}.get(notebook)
+    def _find_tab_child_by_label(self, tab_label_box):
+        """The tab content widget whose label widget is tab_label_box.
+        Needed because a tab label's gestures (right-click menu,
+        scroll-to-switch) only carry a reference to the label, not the
+        page widget itself."""
+        for i in range(self.notebook.get_n_pages()):
+            child = self.notebook.get_nth_page(i)
+            if self.notebook.get_tab_label(child) == tab_label_box:
+                return child
         return None
-
-    def _move_all_tabs(self, src, dest):
-        """Moves every page from src to dest, preserving the same page and
-        tab-label widgets (so terminals/SFTP connections/tab_data stay valid)."""
-        if src is dest:
-            return
-        while src.get_n_pages() > 0:
-            child = src.get_nth_page(0)
-            tab_label = src.get_tab_label(child)
-            src.remove_page(0)
-            dest.append_page(child, tab_label)
-            self._mark_tab_draggable(dest, child)
-        if self.active_pane is src:
-            self._set_active_pane(dest)
-
-    def _detach_pane(self, notebook):
-        """Unparents a pane notebook from whatever Paned (or, in
-        single-pane/no-split mode, self.terminal_overlay) currently holds
-        it, so it can be reparented into a freshly-built layout tree."""
-        parent = notebook.get_parent()
-        if parent is None:
-            return
-        if isinstance(parent, Gtk.Paned):
-            if parent.get_start_child() is notebook:
-                parent.set_start_child(None)
-            elif parent.get_end_child() is notebook:
-                parent.set_end_child(None)
-        elif isinstance(parent, Gtk.Overlay):
-            if parent.get_child() is notebook:
-                parent.set_child(None)
-
-    def _build_pane_layout_widget(self, mode):
-        """Builds the widget tree for the tab area for a given split mode.
-        Always rebuilds from scratch (cheap: at most 4 notebooks + 3 Paned) —
-        simpler and less bug-prone than patching an existing Paned tree."""
-        p0, p1, p2, p3 = self.pane_notebooks
-        for nb in self.pane_notebooks:
-            self._detach_pane(nb)
-
-        if mode is None:
-            return p0
-
-        def make_paned(orientation, start, end):
-            paned = Gtk.Paned(orientation=orientation, wide_handle=True, vexpand=True, hexpand=True)
-            paned.set_start_child(start)
-            paned.set_end_child(end)
-            paned.set_resize_start_child(True)
-            paned.set_resize_end_child(True)
-            paned.set_shrink_start_child(False)
-            paned.set_shrink_end_child(False)
-            # A brand new Paned would otherwise size its two children off
-            # their content (an empty, freshly-split pane has near-zero
-            # natural size), squeezing it into a sliver at one edge instead
-            # of an even 50/50 — force the divider to the midpoint once the
-            # Paned actually has a real size. A single realize+idle_add shot
-            # (as used for the SFTP local/remote split) isn't reliable here:
-            # this Paned is spliced into an ALREADY-running, already-mapped
-            # window on a button click, and one idle callback can easily run
-            # before the next real size-allocate pass — so instead poll every
-            # frame for up to ~0.5s until a nonzero size shows up.
-            attempts = [0]
-            def try_center():
-                size = paned.get_width() if orientation == Gtk.Orientation.HORIZONTAL else paned.get_height()
-                if size > 0:
-                    paned.set_position(size // 2)
-                    return False
-                attempts[0] += 1
-                return attempts[0] < 30
-            GLib.timeout_add(16, try_center)
-            return paned
-
-        if mode == "vertical":  # side-by-side (left/right)
-            return make_paned(Gtk.Orientation.HORIZONTAL, p0, p1)
-        elif mode == "horizontal":  # stacked (top/bottom)
-            return make_paned(Gtk.Orientation.VERTICAL, p0, p1)
-        elif mode == "grid":  # 2x2
-            left_col = make_paned(Gtk.Orientation.VERTICAL, p0, p2)
-            right_col = make_paned(Gtk.Orientation.VERTICAL, p1, p3)
-            return make_paned(Gtk.Orientation.HORIZONTAL, left_col, right_col)
-
-        return p0
-
-    def _apply_pane_layout(self):
-        new_root = self._build_pane_layout_widget(self.split_mode)
-        self.terminal_overlay.set_child(new_root)
-
-    def _update_split_buttons_ui(self):
-        """Highlights whichever split button matches the current mode."""
-        active_button = {
-            "vertical": self.split_vertical_btn,
-            "horizontal": self.split_horizontal_btn,
-            "grid": self.split_grid_btn,
-        }.get(self.split_mode)
-        for button in (self.split_vertical_btn, self.split_horizontal_btn, self.split_grid_btn):
-            if button is active_button:
-                button.add_css_class("suggested-action")
-            else:
-                button.remove_css_class("suggested-action")
-
-    def on_split_button_clicked(self, target_mode):
-        """Handles the vertical/horizontal/grid split buttons.
-
-        Pressing the button for the CURRENTLY active mode cancels the split
-        (all tabs move back into pane 0). Otherwise transitions to the
-        target mode, merging tabs where panes are being removed:
-        - grid -> vertical: bottom row moves up into the top row per column.
-        - grid -> horizontal: right column moves left into the left column
-          per row (then relabeled so the 2-way invariant pane0/pane1 holds).
-        - vertical <-> horizontal: no tabs move, panes just re-orient.
-        - single/2-way -> grid: nothing to move, new panes start empty.
-        """
-        if self.split_mode == target_mode:
-            p0, p1, p2, p3 = self.pane_notebooks
-            for nb in (p1, p2, p3):
-                self._move_all_tabs(nb, p0)
-            self.split_mode = None
-        else:
-            p0, p1, p2, p3 = self.pane_notebooks
-            if self.split_mode == "grid":
-                if target_mode == "vertical":
-                    self._move_all_tabs(p2, p0)
-                    self._move_all_tabs(p3, p1)
-                elif target_mode == "horizontal":
-                    self._move_all_tabs(p1, p0)
-                    self._move_all_tabs(p3, p2)
-                    self._move_all_tabs(p2, p1)
-            self.split_mode = target_mode
-
-        self._apply_pane_layout()
-        self._update_split_buttons_ui()
-        self.update_menu_sensitivity()
 
     def on_toggle_sidebar(self, button):
         """Collapses or expands the left sidebar."""
@@ -1452,7 +1170,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
     def update_menu_sensitivity(self, *args):
         """Updates menu item sensitivity based on the current state."""
         # "Close Tab"
-        can_close_tab = any(nb.get_n_pages() > 0 for nb in self.pane_notebooks)
+        can_close_tab = self.notebook.get_n_pages() > 0
         self.lookup_action("close-tab").set_enabled(can_close_tab)
 
         # "Edit" and "Delete"
@@ -1795,13 +1513,12 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         window could never reliably land "top-right, under the header bar"
         the way this needs to; a Gtk.Overlay child, by contrast, is just
         anchored via halign/valign and paints above whatever's beneath it.
-        It's overlaid on self.terminal_overlay, the one Gtk.Overlay every
-        split layout (none/vertical/horizontal/grid) renders inside of
-        (see _apply_pane_layout), so its position is unaffected by which
-        split mode is active. Non-modal by construction (it's just a widget
-        in the same window, not a dialog) — no focus is ever stolen from
-        the terminal, and it stays open across tab/pane switches (see
-        _sync_find_target_terminal) until closed by hand or reopened.
+        It's overlaid on self.terminal_overlay, which wraps self.notebook,
+        so its position is fixed regardless of tab switches. Non-modal by
+        construction (it's just a widget in the same window, not a dialog)
+        — no focus is ever stolen from the terminal, and it stays open
+        across tab switches (see _sync_find_target_terminal) until closed
+        by hand or reopened.
         Vte.Terminal owns the actual search state (compiled regex,
         wrap-around) so nothing here is per-tab; _find_target_terminal just
         tracks which terminal it's currently acting on."""
@@ -1888,7 +1605,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
     def _sync_find_target_terminal(self):
         """Keeps the find bar's target in sync with whichever terminal is
         currently active. Needed because the find bar no longer hides
-        itself when you switch tabs/panes (see _build_find_window) —
+        itself when you switch tabs (see _build_find_window) —
         without this it would keep silently searching whatever terminal was
         active when it was opened, no matter where you'd since navigated
         to. A no-op while the bar is hidden; on_menu_find_in_terminal
@@ -2151,8 +1868,8 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         # Create a tab label with a close button
         tab_label_box, close_btn, _tab_label = self._create_tab_label("folder-remote-symbolic", host_config['name'])
 
-        # Add the new widget to the active pane
-        target_notebook = self._get_active_notebook()
+        # Add the new widget to the notebook
+        target_notebook = self.notebook
         page_num = target_notebook.append_page(sftp_view, tab_label_box)
         self._mark_tab_draggable(target_notebook, sftp_view)
         target_notebook.set_current_page(page_num)
@@ -2166,8 +1883,8 @@ class ThongSSHWindow(Adw.ApplicationWindow):
 
     # --- Handlers for the global menu ---
     def on_menu_close_tab(self, action, param):
-        """Closes the active tab in the active pane."""
-        notebook = self._get_active_notebook()
+        """Closes the active tab."""
+        notebook = self.notebook
         current_page_idx = notebook.get_current_page()
         if current_page_idx < 0: return
 
@@ -2455,7 +2172,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
     def get_active_terminal(self):
         """Returns the active Vte.Terminal widget or None."""
         current_page_widget = self.get_active_terminal_widget()
-        # The tab's root widget (currently a Gtk.Overlay — see
+        # The tab's root widget (currently a Gtk.ScrolledWindow — see
         # _continue_session) is the key in self.open_sessions/tab_data.
         if current_page_widget and current_page_widget in self.open_sessions:
             terminal, pid = self.open_sessions[current_page_widget]
@@ -2463,11 +2180,11 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         return None
 
     def get_active_terminal_widget(self):
-        """Returns the tab's root container widget for the active tab in
-        the active pane — whatever's actually keyed in open_sessions/
-        tab_data (currently a Gtk.Overlay wrapping a Gtk.ScrolledWindow for
-        terminal tabs; other tab types may use something else entirely)."""
-        notebook = self._get_active_notebook()
+        """Returns the tab's root container widget for the active tab —
+        whatever's actually keyed in open_sessions/tab_data (currently a
+        Gtk.ScrolledWindow for terminal tabs; other tab types may use
+        something else entirely)."""
+        notebook = self.notebook
         if notebook.get_n_pages() > 0:
             return notebook.get_nth_page(notebook.get_current_page())
         return None
@@ -2855,7 +2572,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
                 # scrolled_term is the actual tab/page widget from here on —
                 # the one keyed in open_sessions/tab_data and handed to the
                 # notebook.
-                target_notebook = self._get_active_notebook()
+                target_notebook = self.notebook
                 page_num = target_notebook.append_page(scrolled_term, tab_label_box)
                 self._mark_tab_draggable(target_notebook, scrolled_term)
                 target_notebook.set_current_page(page_num)
@@ -2927,17 +2644,16 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         tab_scroll_controller.connect("scroll", self.on_notebook_scroll_switch)
         tab_label_box.add_controller(tab_scroll_controller)
 
-        # Lets this tab be dragged into a different pane (see the DropTarget
-        # in _create_pane_notebook for why this hands off a plain string
-        # instead of relying on Gtk.Notebook's own tab-detachable). Attached
-        # once here, at tab-label creation time, rather than in
-        # _mark_tab_draggable — that gets re-invoked every time a tab moves
-        # to a new pane, which would otherwise pile up duplicate DragSources
-        # on the same label.
+        # Lets this tab be dragged to reorder it (see the DropTarget in
+        # _create_notebook for why this hands off a plain string instead of
+        # relying on Gtk.Notebook's own tab-detachable). Attached once here,
+        # at tab-label creation time, rather than in _mark_tab_draggable —
+        # that would otherwise pile up duplicate DragSources on the same
+        # label if re-invoked.
         drag_source = Gtk.DragSource.new()
         drag_source.set_actions(Gdk.DragAction.MOVE)
         def on_drag_prepare(source, x, y, box=tab_label_box):
-            _pane, child = self._find_pane_by_tab_label(box)
+            child = self._find_tab_child_by_label(box)
             if child is None:
                 return None
             return Gdk.ContentProvider.new_for_value(str(id(child)))
@@ -2958,7 +2674,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         """Shows the context menu for a notebook tab. Connected to 'released'."""
         tab_label_box = gesture.get_widget()
 
-        _owner_pane, page_widget = self._find_pane_by_tab_label(tab_label_box)
+        page_widget = self._find_tab_child_by_label(tab_label_box)
 
         # ✨ Store the clicked tab so the context menu knows which tab to act on.
         if page_widget:
@@ -3188,8 +2904,8 @@ class ThongSSHWindow(Adw.ApplicationWindow):
 
     def close_tab(self, widget):
         """
-        Closes a tab, removes it from whichever pane notebook currently holds
-        it, and cleans up associated resources like session data and timers.
+        Closes a tab and cleans up associated resources like session data
+        and timers.
 
         Idempotent: closing a tab no longer waits for its process to exit
         (see on_tab_close_button_clicked), so "child-exited" can still fire
@@ -3199,13 +2915,11 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         if widget not in self.open_sessions and widget not in self.tab_data:
             return
 
-        owner = self._find_notebook_for_page_widget(widget)
-        if owner is not None:
-            page_num = owner.page_num(widget)
-            if page_num != -1:
-                owner.remove_page(page_num)
+        page_num = self.notebook.page_num(widget)
+        if page_num != -1:
+            self.notebook.remove_page(page_num)
         else:
-            logging.warning("Attempted to close a tab that is not in any pane.")
+            logging.warning("Attempted to close a tab that is not in the notebook.")
 
         if widget in self.open_sessions:
             del self.open_sessions[widget]
@@ -3214,7 +2928,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             self._stop_local_cwd_tracking(widget)
             del self.tab_data[widget]
 
-        if owner is not None and owner.get_n_pages() > 0:
+        if self.notebook.get_n_pages() > 0:
             def focus_active_terminal():
                 active_terminal = self.get_active_terminal()
                 if active_terminal: active_terminal.grab_focus()
@@ -3278,7 +2992,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
                 # This is complex, for now, just open a new SFTP based on config
                 sftp_view = SftpWidget(tab_info["config"])
                 tab_label_box, close_btn, _tab_label = self._create_tab_label("folder-remote-symbolic", tab_info["config"]['name'])
-                target_notebook = self._get_active_notebook()
+                target_notebook = self.notebook
                 page_num = target_notebook.append_page(sftp_view, tab_label_box)
                 self._mark_tab_draggable(target_notebook, sftp_view)
                 target_notebook.set_current_page(page_num)
@@ -3288,12 +3002,8 @@ class ThongSSHWindow(Adw.ApplicationWindow):
                  self.start_session(tab_info["config"])
 
     def on_notebook_scroll_switch(self, controller, dx, dy):
-        """Handles mouse wheel scrolling over a tab label to switch tabs
-        within whichever pane that tab currently belongs to."""
-        tab_label_box = controller.get_widget()
-        notebook, _page_widget = self._find_pane_by_tab_label(tab_label_box)
-        if notebook is None:
-            return False
+        """Handles mouse wheel scrolling over a tab label to switch tabs."""
+        notebook = self.notebook
 
         # dy < 0 is scroll up, dy > 0 is scroll down
         n_pages = notebook.get_n_pages()
