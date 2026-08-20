@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 # Default config storage location — used unless overridden below.
-_DEFAULT_CONFIG_DIR = Path.home() / ".config" / "thongssh"
+_DEFAULT_CONFIG_DIR = Path.home() / ".config" / "microthongssh"
 
 # Cache storage — regenerable/lower-stakes data that doesn't belong next to
 # hosts.json/settings.json. Currently just AI chat history (see
@@ -17,15 +17,15 @@ _DEFAULT_CONFIG_DIR = Path.home() / ".config" / "thongssh"
 # .config_path pointer (that's about separating *configuration* between
 # checkouts, not chat history) and not platform-specific like the config
 # dir isn't either — same plain, unconditional layout on every OS.
-CACHE_DIR = Path.home() / ".cache" / "thongssh"
+CACHE_DIR = Path.home() / ".cache" / "microthongssh"
 
 
 def _app_root_dir():
     """Where the pointer file itself lives. Deliberately NOT inside
     _DEFAULT_CONFIG_DIR: the whole point of the pointer is to let a git
-    checkout keep its configs separate from ~/.config/thongssh (e.g. a
+    checkout keep its configs separate from ~/.config/microthongssh (e.g. a
     personal checkout vs. a work one on the same machine) — if the pointer
-    lived inside the one shared ~/.config/thongssh, every checkout would
+    lived inside the one shared ~/.config/microthongssh, every checkout would
     read the same override and there'd be nothing to separate them. Instead
     it sits next to the app itself, so each checkout/install carries its
     own independent pointer."""
@@ -48,7 +48,7 @@ def _default_pointer_content():
     # meant to be committed to the repo as a discoverable, ready-to-edit
     # template, so it has to resolve correctly for whoever else clones it
     # too, not just whoever's machine first generated it.
-    default_dir = "~/.config/thongssh"
+    default_dir = "~/.config/microthongssh"
     return {
         "config_path": default_dir,
         # Used by resolve_log_dir() as the 2nd fallback tier, below the

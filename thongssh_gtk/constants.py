@@ -4,9 +4,9 @@
 import sys
 import os
 
-__version__ = "0.9.3"
+__version__ = "0.1.0"
 
-APP_ID = "terminal.thongssh"
+APP_ID = "terminal.microthongssh"
 
 def resource_path(relative_path):
     """
