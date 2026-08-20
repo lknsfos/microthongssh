@@ -81,16 +81,16 @@
 # script builds, never on the host running this script.
 set -euo pipefail
 
-APP=thongssh
+APP=microthongssh
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-[[ -f "$SRC_ROOT/thongssh_gtk/constants.py" ]] || {
-    echo "!! $SRC_ROOT does not look like a thongssh source tree" >&2; exit 1; }
+[[ -f "$SRC_ROOT/microthongssh_gtk/constants.py" ]] || {
+    echo "!! $SRC_ROOT does not look like a microthongssh source tree" >&2; exit 1; }
 
 APP_ID="$(sed -nE 's/^APP_ID[[:space:]]*=[[:space:]]*["'\'']([^"'\'']+)["'\''].*/\1/p' \
-    "$SRC_ROOT/thongssh_gtk/constants.py" | head -1)"
+    "$SRC_ROOT/microthongssh_gtk/constants.py" | head -1)"
 VERSION="$(sed -nE 's/^__version__[[:space:]]*=[[:space:]]*["'\'']([^"'\'']+)["'\''].*/\1/p' \
-    "$SRC_ROOT/thongssh_gtk/constants.py" | head -1)"
+    "$SRC_ROOT/microthongssh_gtk/constants.py" | head -1)"
 
 OUTDIR="${OUTDIR:-$PWD/dist}"
 BUILD_ROOT="$SCRIPT_DIR/.build-appimage"
@@ -114,10 +114,10 @@ mkdir -p "$OUTDIR" "$BUILD_ROOT"
 
 # ============================================================================
 # Stage A — build (or reuse) the image containing GTK4/libadwaita/VTE(gtk4)
-# built from source, plus Python + thongssh's pip deps, plus linuxdeploy/
+# built from source, plus Python + microthongssh's pip deps, plus linuxdeploy/
 # appimagetool — all Docker's own image cache, keyed by $IMAGE_TAG, which
 # is derived from a hash of this Dockerfile's own content (see below) —
-# not just thongssh's version number, which would otherwise happily keep
+# not just microthongssh's version number, which would otherwise happily keep
 # reusing a stale image from a previous run of an *older* copy of this
 # very script (e.g. one built before linuxdeploy/appimagetool got baked
 # in), silently missing tools it never noticed it was missing until Stage
@@ -143,7 +143,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     desktop-file-utils \
  && rm -rf /var/lib/apt/lists/*
 
-ENV PREFIX=/opt/thongssh-stack
+ENV PREFIX=/opt/microthongssh-stack
 ENV PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig
 ENV LD_LIBRARY_PATH=$PREFIX/lib
 WORKDIR /src
@@ -252,7 +252,7 @@ RUN git clone --branch 0.72.2 --depth 1 https://gitlab.gnome.org/GNOME/vte.git v
         -Dgtk3=false -Dgtk4=true -D_systemd=false -Dicu=false -Dvapi=false -Dglade=false \
  && ninja -C vte/build install
 
-# thongssh's own pip deps (paramiko/keyring/cryptography — which have
+# microthongssh's own pip deps (paramiko/keyring/cryptography — which have
 # compiled C/Rust extensions: bcrypt/pynacl/cryptography's own backend)
 # are installed HERE too, not on whatever machine happens to run this
 # script — pip run from a *different* (newer-glibc) machine can resolve a
@@ -261,7 +261,7 @@ RUN git clone --branch 0.72.2 --depth 1 https://gitlab.gnome.org/GNOME/vte.git v
 # container, pip only ever sees 22.04's own glibc when picking a wheel.
 COPY requirements.appimage.txt /src/requirements.txt
 RUN pip3 install --disable-pip-version-check --no-compile \
-        --target=/opt/thongssh-pydeps -r /src/requirements.txt
+        --target=/opt/microthongssh-pydeps -r /src/requirements.txt
 
 # PyGObject/pycairo, built from source here too — NOT copied from this
 # container's own python3-gi/python3-gi-cairo apt packages (Ubuntu 22.04
@@ -326,9 +326,9 @@ RUN pip3 install --disable-pip-version-check --no-compile \
 # own isolated build venv reintroduces the same 0.61.2-vs-0.63.3+ mismatch
 # one level removed, since that isolation doesn't see our system upgrade.
 RUN pip3 install --disable-pip-version-check --no-compile --no-build-isolation \
-        --target=/opt/thongssh-pydeps pycairo
-RUN PYTHONPATH=/opt/thongssh-pydeps pip3 install --disable-pip-version-check --no-compile --no-build-isolation \
-        --target=/opt/thongssh-pydeps 'PyGObject==3.50.2'
+        --target=/opt/microthongssh-pydeps pycairo
+RUN PYTHONPATH=/opt/microthongssh-pydeps pip3 install --disable-pip-version-check --no-compile --no-build-isolation \
+        --target=/opt/microthongssh-pydeps 'PyGObject==3.50.2'
 
 # linuxdeploy/appimagetool baked into the image (not downloaded on the
 # host) so the library-dependency resolution step below — which needs to
@@ -344,10 +344,9 @@ RUN curl -L -o /usr/local/bin/linuxdeploy \
 # provides the SVG gdk-pixbuf loader (libgdk-pixbuf-2.0-dev above only
 # pulls in the base library + PNG/JPEG support — SVG has always been a
 # separate runtime plugin); without it, any icon that only exists as an
-# SVG (no PNG fallback in the icon theme) — our own bundled
-# split-columns-symbolic/split-rows-symbolic, and plenty of standard
-# Adwaita symbolic icons too — silently renders blank instead of failing
-# loudly. libgdk-pixbuf2.0-bin provides gdk-pixbuf-query-loaders itself
+# SVG (no PNG fallback in the icon theme) — plenty of standard Adwaita
+# symbolic icons — silently renders blank instead of failing loudly.
+# libgdk-pixbuf2.0-bin provides gdk-pixbuf-query-loaders itself
 # (also NOT part of the -dev package) — used below to regenerate
 # loaders.cache for the bundled loaders; without the binary, that step
 # silently produces an empty cache (its own stderr redirected to
@@ -366,7 +365,7 @@ DOCKERFILE_EOF
 grep -v 'pyobjc' "$SRC_ROOT/requirements.txt" > "$BUILD_ROOT/requirements.appimage.txt"
 
 STACK_HASH="$(cat "$BUILD_ROOT/Dockerfile.stack" "$BUILD_ROOT/requirements.appimage.txt" | sha256sum | cut -c1-12)"
-IMAGE_TAG="thongssh-appimage-stack:$VERSION-$STACK_HASH"
+IMAGE_TAG="microthongssh-appimage-stack:$VERSION-$STACK_HASH"
 
 if [[ "$REBUILD_STACK" -eq 1 ]]; then
     docker rmi -f "$IMAGE_TAG" >/dev/null 2>&1 || true
@@ -397,16 +396,13 @@ if command -v magick >/dev/null 2>&1; then resizer="magick"
 elif command -v convert >/dev/null 2>&1; then resizer="convert"
 elif python3 -c 'import PIL' >/dev/null 2>&1; then resizer="pil"; fi
 [[ -z "$resizer" ]] && ICON_SIZES="512"
-for variant in "thongssh:default" "thongssh_orig:orig"; do
-    src="$SRC_ROOT/thongssh_gtk/icons/${variant%%:*}.png"
-    stem="${variant##*:}"
-    for s in $ICON_SIZES; do
-        case "$resizer" in
-            pil) python3 -c "from PIL import Image; Image.open('$src').resize(($s,$s), Image.LANCZOS).save('$ASSETS_DIR/icons/$stem-$s.png')" ;;
-            "")  cp "$src" "$ASSETS_DIR/icons/$stem-$s.png" ;;
-            *)   "$resizer" "$src" -resize "${s}x${s}" "$ASSETS_DIR/icons/$stem-$s.png" ;;
-        esac
-    done
+src="$SRC_ROOT/microthongssh_gtk/icons/microthongssh.png"
+for s in $ICON_SIZES; do
+    case "$resizer" in
+        pil) python3 -c "from PIL import Image; Image.open('$src').resize(($s,$s), Image.LANCZOS).save('$ASSETS_DIR/icons/icon-$s.png')" ;;
+        "")  cp "$src" "$ASSETS_DIR/icons/icon-$s.png" ;;
+        *)   "$resizer" "$src" -resize "${s}x${s}" "$ASSETS_DIR/icons/icon-$s.png" ;;
+    esac
 done
 echo "$ICON_SIZES" > "$ASSETS_DIR/icon-sizes.txt"
 
@@ -438,15 +434,15 @@ export GI_TYPELIB_PATH="$HERE/usr/lib/girepository-1.0${GI_TYPELIB_PATH:+:$GI_TY
 # launch (a fresh /tmp/.mount_XXXXXX for a FUSE mount, or wherever this was
 # extracted to). $HERE itself is read-only (squashfs), so the patched
 # version is written to a per-run temp file instead, cleaned up on exit.
-PIXBUF_CACHE="$(mktemp /tmp/thongssh-loaders-XXXXXX.cache)"
+PIXBUF_CACHE="$(mktemp /tmp/microthongssh-loaders-XXXXXX.cache)"
 trap 'rm -f "$PIXBUF_CACHE"' EXIT
 sed "s|@APPDIR@|$HERE|g" "$HERE/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache" > "$PIXBUF_CACHE"
 export GDK_PIXBUF_MODULE_FILE="$PIXBUF_CACHE"
 export XDG_DATA_DIRS="$HERE/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
 PYVER="$(ls "$HERE/usr/lib" | grep -m1 '^python3\.')"
 export PYTHONHOME="$HERE/usr"
-export PYTHONPATH="$HERE/usr/lib/$PYVER:$HERE/usr/lib/$PYVER/site-packages:$HERE/usr/lib/thongssh${PYTHONPATH:+:$PYTHONPATH}"
-exec "$HERE/usr/bin/python3" "$HERE/usr/lib/thongssh/thongssh.py" "$@"
+export PYTHONPATH="$HERE/usr/lib/$PYVER:$HERE/usr/lib/$PYVER/site-packages:$HERE/usr/lib/microthongssh${PYTHONPATH:+:$PYTHONPATH}"
+exec "$HERE/usr/bin/python3" "$HERE/usr/lib/microthongssh/microthongssh.py" "$@"
 APPRUN_EOF
 chmod +x "$ASSETS_DIR/AppRun"
 
@@ -466,16 +462,15 @@ APPDIR=/build/AppDir
 mkdir -p "$APPDIR/usr/lib/$APP" "$APPDIR/usr/bin" "$APPDIR/usr/lib/girepository-1.0" \
          "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor"
 
-cp /src/thongssh.py "$APPDIR/usr/lib/$APP/"
-cp -r /src/thongssh_gtk "$APPDIR/usr/lib/$APP/"
+cp /src/microthongssh.py "$APPDIR/usr/lib/$APP/"
+cp -r /src/microthongssh_gtk "$APPDIR/usr/lib/$APP/"
 find "$APPDIR/usr/lib/$APP" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
 find "$APPDIR/usr/lib/$APP" -name '*.pyc' -delete 2>/dev/null || true
 
 echo "==> Icons + .desktop"
 ICON_SIZES="$(cat /assets/icon-sizes.txt)"
 for s in $ICON_SIZES; do
-    install -D -m0644 "/assets/icons/default-$s.png" "$APPDIR/usr/share/icons/hicolor/${s}x${s}/apps/$APP_ID.png"
-    install -D -m0644 "/assets/icons/orig-$s.png" "$APPDIR/usr/share/icons/hicolor/${s}x${s}/apps/$APP_ID.orig.png"
+    install -D -m0644 "/assets/icons/icon-$s.png" "$APPDIR/usr/share/icons/hicolor/${s}x${s}/apps/$APP_ID.png"
 done
 cp /assets/app.desktop "$APPDIR/usr/share/applications/$APP_ID.desktop"
 ln -sf "usr/share/applications/$APP_ID.desktop" "$APPDIR/$APP_ID.desktop"
@@ -490,7 +485,7 @@ TARGET_SITE="$TARGET_PY_DIR/site-packages"
 mkdir -p "$TARGET_SITE"
 cp -aL "$(readlink -f "$(command -v python3)")" "$APPDIR/usr/bin/python3"
 cp -a "/usr/lib/python$PYVER/." "$TARGET_PY_DIR/"
-# gi/cairo come from /opt/thongssh-pydeps (built from source against our
+# gi/cairo come from /opt/microthongssh-pydeps (built from source against our
 # own GTK4 stack, see the Dockerfile) — NOT this container's own
 # python3-gi/python3-gi-cairo apt packages (Ubuntu 22.04 ships PyGObject
 # 3.42.1, contemporary with roughly GTK 4.0-4.2) any more. See the
@@ -500,7 +495,7 @@ cp -a "/usr/lib/python$PYVER/." "$TARGET_PY_DIR/"
 # anywhere in the app (get_last_event() returning a Gdk.Event — a boxed
 # type, not a GObject — confused its marshaling), reproduced as a real
 # segfault, not just a warning.
-cp -a /opt/thongssh-pydeps/. "$TARGET_SITE/"
+cp -a /opt/microthongssh-pydeps/. "$TARGET_SITE/"
 find "$TARGET_SITE" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
 
 echo "==> Typelibs (Gtk-4.0/Adw-1/Vte-3.91/Gdk-4.0/Gsk-4.0 from the built stack, everything else from this container's own system libs)"
@@ -508,8 +503,8 @@ SYS_TYPELIB_DIR="$(dirname "$(find /usr/lib -name 'GLib-2.0.typelib' | head -1)"
 for typelib in Gtk-4.0 Adw-1 Vte-3.91 Gio-2.0 GLib-2.0 GObject-2.0 GModule-2.0 GdkPixbuf-2.0 \
                Gdk-4.0 Pango-1.0 PangoCairo-1.0 HarfBuzz-0.0 Graphene-1.0 Gsk-4.0 cairo-1.0; do
     dest="$APPDIR/usr/lib/girepository-1.0/$typelib.typelib"
-    if [ -f "/opt/thongssh-stack/lib/girepository-1.0/$typelib.typelib" ]; then
-        cp -a "/opt/thongssh-stack/lib/girepository-1.0/$typelib.typelib" "$dest"
+    if [ -f "/opt/microthongssh-stack/lib/girepository-1.0/$typelib.typelib" ]; then
+        cp -a "/opt/microthongssh-stack/lib/girepository-1.0/$typelib.typelib" "$dest"
     elif [ -f "$SYS_TYPELIB_DIR/$typelib.typelib" ]; then
         cp -a "$SYS_TYPELIB_DIR/$typelib.typelib" "$dest"
     else
@@ -525,7 +520,7 @@ echo "==> Resolving + bundling shared libraries with linuxdeploy (patchelf disab
 NOOP_DIR="$(mktemp -d)"
 printf '#!/bin/sh\nexit 0\n' > "$NOOP_DIR/patchelf"
 chmod +x "$NOOP_DIR/patchelf"
-LD_PATH="/opt/thongssh-stack/lib"
+LD_PATH="/opt/microthongssh-stack/lib"
 for lib in libgtk-4.so libadwaita-1.so libvte-2.91-gtk4.so; do
     found_any=0
     for f in "$LD_PATH/$lib"*; do

@@ -43,7 +43,7 @@ if [ -n "${SRC:-}" ]; then
     SRC_ROOT="$(cd "$SRC" && pwd)"
     IN_REPO=1
     echo "📂 Using existing source tree: $SRC_ROOT"
-elif [ -f "$SCRIPT_DIR/../thongssh_gtk/constants.py" ]; then
+elif [ -f "$SCRIPT_DIR/../microthongssh_gtk/constants.py" ]; then
     SRC_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
     IN_REPO=1
     echo "📂 Running inside repo checkout: $SRC_ROOT"
@@ -52,7 +52,7 @@ else
 fi
 OUTDIR="${OUTDIR:-$PWD/dist}"
 
-BUILD_DIR=$(mktemp -d -t thongssh-build-XXXXXX)
+BUILD_DIR=$(mktemp -d -t microthongssh-build-XXXXXX)
 
 # Detach any DMG volume left mounted by a previous failed run and remove the
 # temp build directory, on success OR failure. Without this, a failed build
@@ -105,21 +105,21 @@ cd "$BUILD_DIR"
 # 1. Get the sources: clone (standalone) or copy the local checkout (in-repo)
 if [ "$IN_REPO" -eq 1 ]; then
     echo "🚚 Copying local source tree ($SRC_ROOT)..."
-    mkdir -p thongssh
+    mkdir -p microthongssh
     rsync -a --exclude='.git' --exclude='venv' --exclude='.venv' \
         --exclude='dist' --exclude='build' --exclude='__pycache__' --exclude='*.pyc' \
-        "$SRC_ROOT/" thongssh/
+        "$SRC_ROOT/" microthongssh/
 else
     echo "🚚 Cloning repository from $REPO_URL..."
-    git clone "$REPO_URL"
+    git clone "$REPO_URL" microthongssh
 fi
-cd thongssh
+cd microthongssh
 
 # APP_ID (e.g. for the app bundle identifier), read the same way build-deb-rpm.sh
 # reads it — straight out of constants.py, so it can never drift from the real
 # app id (which is also what StartupWMClass/dock matching relies on).
-APP_ID="$(sed -nE 's/^APP_ID[[:space:]]*=[[:space:]]*["'\'']([^"'\'']+)["'\''].*/\1/p' thongssh_gtk/constants.py | head -1)"
-[ -n "$APP_ID" ] || { echo >&2 "🛑 Could not read APP_ID from thongssh_gtk/constants.py"; exit 1; }
+APP_ID="$(sed -nE 's/^APP_ID[[:space:]]*=[[:space:]]*["'\'']([^"'\'']+)["'\''].*/\1/p' microthongssh_gtk/constants.py | head -1)"
+[ -n "$APP_ID" ] || { echo >&2 "🛑 Could not read APP_ID from microthongssh_gtk/constants.py"; exit 1; }
 
 # 2. Install dependencies
 echo "🍺 Installing system dependencies via Homebrew..."
@@ -139,22 +139,22 @@ ${ARCH_PREFIX} python -c "import paramiko" || { echo >&2 "🛑 paramiko is missi
 
 # 3. Prepare resources
 echo "🎨 Creating .icns icon..."
-ICON_SOURCE_PATH="thongssh_gtk/icons/thongssh.png"
-ICON_DEST_PATH="thongssh_gtk/icons/thongssh.icns"
+ICON_SOURCE_PATH="microthongssh_gtk/icons/microthongssh.png"
+ICON_DEST_PATH="microthongssh_gtk/icons/microthongssh.icns"
 if [ ! -f "$ICON_SOURCE_PATH" ]; then
     echo "🛑 Icon not found for build: $ICON_SOURCE_PATH"
     exit 1
 fi
-mkdir -p thongssh.iconset
-$ARCH_PREFIX sips -z 16 16     "$ICON_SOURCE_PATH" --out thongssh.iconset/icon_16x16.png
-$ARCH_PREFIX sips -z 32 32     "$ICON_SOURCE_PATH" --out thongssh.iconset/icon_32x32.png
-$ARCH_PREFIX sips -z 64 64     "$ICON_SOURCE_PATH" --out thongssh.iconset/icon_64x64.png
-$ARCH_PREFIX sips -z 128 128   "$ICON_SOURCE_PATH" --out thongssh.iconset/icon_128x128.png
-$ARCH_PREFIX sips -z 256 256   "$ICON_SOURCE_PATH" --out thongssh.iconset/icon_256x256.png
-$ARCH_PREFIX sips -z 512 512   "$ICON_SOURCE_PATH" --out thongssh.iconset/icon_512x512.png
-$ARCH_PREFIX cp thongssh.iconset/icon_256x256.png thongssh.iconset/icon_256x256@2x.png
-$ARCH_PREFIX cp thongssh.iconset/icon_512x512.png thongssh.iconset/icon_512x512@2x.png
-$ARCH_PREFIX iconutil -c icns thongssh.iconset -o "$ICON_DEST_PATH"
+mkdir -p microthongssh.iconset
+$ARCH_PREFIX sips -z 16 16     "$ICON_SOURCE_PATH" --out microthongssh.iconset/icon_16x16.png
+$ARCH_PREFIX sips -z 32 32     "$ICON_SOURCE_PATH" --out microthongssh.iconset/icon_32x32.png
+$ARCH_PREFIX sips -z 64 64     "$ICON_SOURCE_PATH" --out microthongssh.iconset/icon_64x64.png
+$ARCH_PREFIX sips -z 128 128   "$ICON_SOURCE_PATH" --out microthongssh.iconset/icon_128x128.png
+$ARCH_PREFIX sips -z 256 256   "$ICON_SOURCE_PATH" --out microthongssh.iconset/icon_256x256.png
+$ARCH_PREFIX sips -z 512 512   "$ICON_SOURCE_PATH" --out microthongssh.iconset/icon_512x512.png
+$ARCH_PREFIX cp microthongssh.iconset/icon_256x256.png microthongssh.iconset/icon_256x256@2x.png
+$ARCH_PREFIX cp microthongssh.iconset/icon_512x512.png microthongssh.iconset/icon_512x512@2x.png
+$ARCH_PREFIX iconutil -c icns microthongssh.iconset -o "$ICON_DEST_PATH"
 
 # 4. Create the launcher script and setup.py
 echo "📝 Creating launcher and setup.py..."
@@ -171,8 +171,8 @@ os.environ['DYLD_LIBRARY_PATH'] = frameworks_dir
 os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = frameworks_dir
 os.environ['GI_TYPELIB_PATH'] = os.path.join(resources_dir, 'lib', 'girepository-1.0')
 
-if os.environ.get('THONGSSH_RESTARTED') != '1':
-    os.environ['THONGSSH_RESTARTED'] = '1'
+if os.environ.get('MICROTHONGSSH_RESTARTED') != '1':
+    os.environ['MICROTHONGSSH_RESTARTED'] = '1'
     os.execv(sys.executable, [sys.executable] + sys.argv)
 
 import ctypes
@@ -197,7 +197,7 @@ try:
 except Exception as e:
     print(f"Warning: Failed to set macOS keyring backend: {e}")
 
-import thongssh
+import microthongssh
 EOF
 
 cat > setup.py << EOF
@@ -212,8 +212,8 @@ import keyring.backends.macOS
 import cryptography
 
 def get_version():
-    """Reads the version from thongssh_gtk/constants.py without importing it."""
-    with open('thongssh_gtk/constants.py', 'r') as f:
+    """Reads the version from microthongssh_gtk/constants.py without importing it."""
+    with open('microthongssh_gtk/constants.py', 'r') as f:
         content = f.read()
     match = re.search(r'^__version__\s*=\s*[\'"]([^\'"]*)[\'"]', content, re.M)
     if match:
@@ -234,8 +234,8 @@ def find_data_files(source_dir, target_dir, patterns):
                 files.append((dest_path, [os.path.join(dirpath, filename)]))
     return files
 
-data_files = find_data_files('thongssh_gtk/icons', 'share/icons/hicolor', ['.png', '.svg'])
-data_files.append(('.', ['thongssh_gtk/thongssh.gresource', 'thongssh.py']))
+data_files = find_data_files('microthongssh_gtk/icons', 'share/icons/hicolor', ['.png', '.svg'])
+data_files.append(('.', ['microthongssh_gtk/microthongssh.gresource', 'microthongssh.py']))
 
 brew_lib_dir = "$BREW_PREFIX/lib"
 dylib_files = glob.glob(f"{brew_lib_dir}/libglib-2.0*.dylib") + \
@@ -248,12 +248,12 @@ dylib_files = glob.glob(f"{brew_lib_dir}/libglib-2.0*.dylib") + \
 
 OPTIONS = {
     'argv_emulation': True,
-    'iconfile': 'thongssh_gtk/icons/thongssh.icns',
+    'iconfile': 'microthongssh_gtk/icons/microthongssh.icns',
     # paramiko, cryptography, bcrypt and nacl ship compiled C/Rust extensions;
     # 'packages' copies their full directory tree (binaries included), whereas
     # 'includes' relies on static import-graph tracing that misses those
     # dynamically-loaded native modules and silently drops them from the bundle.
-    'packages': ['gi', 'AppKit', 'cairo', 'thongssh_gtk', 'keyring', 'paramiko', 'cryptography', 'bcrypt', 'nacl'],
+    'packages': ['gi', 'AppKit', 'cairo', 'microthongssh_gtk', 'keyring', 'paramiko', 'cryptography', 'bcrypt', 'nacl'],
     'includes': [
         'cffi', '_cffi_backend', 'pkg_resources', 'importlib_metadata',
         'keyring.backends', 'keyring.backends.macOS',
@@ -286,7 +286,7 @@ $ARCH_PREFIX python setup.py py2app
 # 6. Package into a .dmg
 echo "🎁 Packaging into a .dmg image..."
 APP_PATH="dist/${APP_NAME}.app"
-VERSION=$($ARCH_PREFIX python -c "import re; f=open('thongssh_gtk/constants.py','r'); c=f.read(); m=re.search(r'__version__\s*=\s*[\"\']([^\"\']*)[\"\']', c); print(m.group(1))")
+VERSION=$($ARCH_PREFIX python -c "import re; f=open('microthongssh_gtk/constants.py','r'); c=f.read(); m=re.search(r'__version__\s*=\s*[\"\']([^\"\']*)[\"\']', c); print(m.group(1))")
 DMG_NAME="${APP_NAME}-${VERSION}-${TARGET_ARCH}.dmg"
 # Must live outside dist/: create-dmg packages the *source* folder ("dist/")
 # as-is, and if the output file is written inside it, the growing temp image
@@ -295,7 +295,7 @@ DMG_NAME="${APP_NAME}-${VERSION}-${TARGET_ARCH}.dmg"
 FINAL_DMG="${DMG_NAME}"
 
 # Fixed DMG window/icon layout — kept as variables so the background artwork
-# (see thongssh_gtk/icons/dmg-background.png) can be designed to match exactly.
+# (see microthongssh_gtk/icons/dmg-background.png) can be designed to match exactly.
 DMG_WINDOW_W=660
 DMG_WINDOW_H=400
 DMG_ICON_SIZE=128
@@ -306,9 +306,9 @@ DMG_APPLICATIONS_Y=190
 # The repo only ships one @2x source PNG (2x the window size, e.g. 1320x800
 # for a 660x400 window); the @1x version and the Retina-aware multi-resolution
 # TIFF are both generated here at build time.
-DMG_BACKGROUND_SRC="thongssh_gtk/icons/dmg-background.png"
-DMG_BACKGROUND_1X="thongssh_gtk/icons/dmg-background-1x.png"
-DMG_BACKGROUND_TIFF="thongssh_gtk/icons/dmg-background.tiff"
+DMG_BACKGROUND_SRC="microthongssh_gtk/icons/dmg-background.png"
+DMG_BACKGROUND_1X="microthongssh_gtk/icons/dmg-background-1x.png"
+DMG_BACKGROUND_TIFF="microthongssh_gtk/icons/dmg-background.tiff"
 
 BACKGROUND_ARGS=()
 if [ -f "$DMG_BACKGROUND_SRC" ]; then
@@ -337,7 +337,7 @@ echo "📐 Sizing temporary disk image at ${DMG_SIZE_MB}MB (app is ${APP_SIZE_MB
 # and sizes because Finder hasn't finished indexing before .DS_Store is read.
 $ARCH_PREFIX create-dmg \
     --volname "${APP_NAME} ${VERSION}" \
-    --volicon "thongssh_gtk/icons/thongssh.icns" \
+    --volicon "microthongssh_gtk/icons/microthongssh.icns" \
     "${BACKGROUND_ARGS[@]}" \
     --window-pos 200 120 \
     --window-size "$DMG_WINDOW_W" "$DMG_WINDOW_H" \
@@ -356,13 +356,13 @@ if [ ! -f "$FINAL_DMG" ]; then
 fi
 
 echo "✅ Build complete!"
-echo "🎉 Output file: ${BUILD_DIR}/thongssh/${FINAL_DMG}"
+echo "🎉 Output file: ${BUILD_DIR}/microthongssh/${FINAL_DMG}"
 if [ "$IN_REPO" -eq 1 ]; then
     mkdir -p "$OUTDIR"
-    cp "${BUILD_DIR}/thongssh/${FINAL_DMG}" "$OUTDIR/"
+    cp "${BUILD_DIR}/microthongssh/${FINAL_DMG}" "$OUTDIR/"
     echo "✨ Final DMG copied to: ${OUTDIR}/${DMG_NAME}"
 else
-    cp "${BUILD_DIR}/thongssh/${FINAL_DMG}" "$ORIGINAL_PWD"
+    cp "${BUILD_DIR}/microthongssh/${FINAL_DMG}" "$ORIGINAL_PWD"
     echo "✨ Final DMG copied to the working directory: ${ORIGINAL_PWD}/${DMG_NAME}"
 fi
 

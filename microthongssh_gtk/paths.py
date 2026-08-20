@@ -32,7 +32,7 @@ def _app_root_dir():
         # never find or edit it there.
         return Path(sys.executable).resolve().parent
     # Dev / git checkout: the project root, one level up from this
-    # package's own directory (thongssh_gtk/).
+    # package's own directory (microthongssh_gtk/).
     return Path(__file__).resolve().parent.parent
 
 

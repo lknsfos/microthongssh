@@ -21,12 +21,11 @@ import subprocess
 
 from gi.repository import Gtk, Adw, Gdk, GLib, Vte, Pango, Gio, GObject
 
-from .constants import APP_ID, COL_NAME, COL_TYPE, COL_ICON, COL_DATA, resource_path, __version__
+from .constants import APP_ID, APP_ICON_NAME, COL_NAME, COL_TYPE, COL_ICON, COL_DATA, resource_path, __version__
 from .dialogs import InputDialog, HostDialog, GroupDialog, BatchCommandDialog # Removed SettingsDialog
 from .send_file import SendFileDialog, guess_remote_cwd
 from .config import load_and_migrate_config, save_config, CONFIG_DIR
 from .settings import SettingsManager
-from .launcher_icon import apply_launcher_icon
 from .keyring import KeyringManager
 from .sftp_widget import SftpWidget
 from .colors import get_scheme_colors
@@ -46,7 +45,7 @@ _PCRE2_CASELESS = 0x00000008
 _PCRE2_MULTILINE = 0x00000400
 
 # --- Main Window ---
-class ThongSSHWindow(Adw.ApplicationWindow):
+class MicroThongSSHWindow(Adw.ApplicationWindow):
 
     open_sessions = {}
     tab_data = {} # ✨ Store config for each tab widget
@@ -72,8 +71,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         # go stale silently whenever someone swapped the PNG on disk.
         icon_theme = Gtk.IconTheme.get_for_display(self.get_display())
         icon_theme.add_search_path(resource_path("icons"))
-        self.set_icon_name(self.settings_manager.get("interface.icon"))
-        apply_launcher_icon(self.settings_manager.get("interface.icon"))
+        self.set_icon_name(APP_ICON_NAME)
 
         self.keyring = KeyringManager()
 
@@ -452,7 +450,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             padding: 2px 4px;
             min-height: 0;
         }
-        .thongssh-tab-close {
+        .microthongssh-tab-close {
             padding: 0;
             min-width: 20px;
             min-height: 20px;
@@ -557,7 +555,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         # rebuild_config_and_save() (which only understands "group"/"host"
         # nodes) nor editable/removable (guarded in on_remove_selected_clicked
         # and skipped in on_tree_right_click).
-        # "local" is a fixed label, not translated — like "ThongSSH" itself,
+        # "local" is a fixed label, not translated — like "MicroThongSSH" itself,
         # it's meant to read the same in every language (user request).
         local_config = {"name": "local", "protocol": "local"}
         self.main_tree_store.append(None, [local_config["name"], "local", "computer-symbolic", local_config])
@@ -1927,7 +1925,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         dialog.set_copyright(f"© {year_range} Mikhael Karpov")
         dialog.set_developers(["Gemini Code Assist", "Claude Code (Anthropic)"])
         dialog.set_designers(["Mikhael Karpov (lknsfos)"])
-        dialog.set_application_icon(self.settings_manager.get("interface.icon"))
+        dialog.set_application_icon(APP_ICON_NAME)
         dialog.present()
 
 
@@ -2608,7 +2606,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
 
     def _create_tab_label(self, icon_name, label_text):
         """Creates a standard tab label box with icon, text, close button, and context menu."""
-        # Tight spacing/margins here plus the "tab"/"thongssh-tab-close" CSS
+        # Tight spacing/margins here plus the "tab"/"microthongssh-tab-close" CSS
         # rules in setup_css() are what make tabs compact — a full-size flat
         # button and the theme's own generous tab padding otherwise add up
         # fast once there are enough tabs to scroll.
@@ -2620,7 +2618,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
 
         close_btn = Gtk.Button.new_from_icon_name("window-close-symbolic")
         close_btn.add_css_class("flat")
-        close_btn.add_css_class("thongssh-tab-close")
+        close_btn.add_css_class("microthongssh-tab-close")
         tab_label_box.append(close_btn)
 
         right_click_gesture = Gtk.GestureClick.new()

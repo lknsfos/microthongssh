@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
   <gresource prefix="/com/example/thongssh">
-    <file alias="thongssh.png">icons/thongssh.png</file>
+    <file alias="microthongssh.png">icons/microthongssh.png</file>
   </gresource>
 </gresources>

@@ -73,7 +73,7 @@ brew install gtk4 libadwaita vte3 libsecret gobject-introspection pygobject3 pkg
 ```bash
 git clone <this-repo-url>
 cd microthongssh
-python3 thongssh.py
+python3 microthongssh.py
 ```
 
 Running from source like this has no `.desktop` file, so docks/app menus (Plank, GNOME Shell, etc.) have no icon to show for it — they read an app's icon from a `.desktop` file's `Icon=` key, never from the running window. Optional one-time fix:
@@ -93,7 +93,7 @@ source venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 
-python3 thongssh.py
+python3 microthongssh.py
 ```
 
 If that complains about a missing `gi` module, make sure the venv was created from Homebrew's own `python3` (`/usr/local/bin/python3` or `/opt/homebrew/bin/python3`) — not some other `pyenv`/`conda` python that Homebrew's PyGObject was never built against.

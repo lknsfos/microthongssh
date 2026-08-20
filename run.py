@@ -2,7 +2,7 @@
 # Copyright (c) 2025-2026 lknsfos
 
 import sys
-from thongssh_gtk.app import main
+from microthongssh_gtk.app import main
 
 if __name__ == '__main__':
     """

@@ -65,7 +65,7 @@ def probe_remote_cwd_async(terminal, callback, timeout_ms=2500):
     callback(path_or_None) is invoked once, either with the captured path
     or None on timeout (markers never showed up within timeout_ms).
     """
-    marker = f"__thongssh_cwd_{uuid.uuid4().hex}__"
+    marker = f"__microthongssh_cwd_{uuid.uuid4().hex}__"
     command = f"printf '%s\\n' '{marker}'; pwd; printf '%s\\n' '{marker}'\n"
     pattern = re.compile(rf"^{re.escape(marker)}$", re.MULTILINE)
 

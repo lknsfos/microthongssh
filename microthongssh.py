@@ -5,7 +5,7 @@
 """
 Entry point for running the MicroThongSSH application.
 This script ensures the app is launched as a module so relative imports
-inside the 'thongssh_gtk' package resolve correctly.
+inside the 'microthongssh_gtk' package resolve correctly.
 """
 import runpy
 import os
@@ -15,4 +15,4 @@ import os
 if os.environ.get('WAYLAND_DISPLAY'):
     os.environ['GDK_BACKEND'] = 'wayland'
 
-runpy.run_module("thongssh_gtk.app", run_name="__main__")
+runpy.run_module("microthongssh_gtk.app", run_name="__main__")

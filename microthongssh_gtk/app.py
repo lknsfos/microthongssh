@@ -22,34 +22,30 @@ except ValueError as e:
     sys.exit(1)
 
 from gi.repository import Adw, Gio, Gtk, GdkPixbuf
-from .window import ThongSSHWindow # Keep relative import
-from .constants import APP_ID, resource_path # Import our new function
+from .window import MicroThongSSHWindow # Keep relative import
+from .constants import APP_ID, APP_ICON_NAME, resource_path # Import our new function
 from .settings import SettingsManager
 
 # --- Application Class ---
-class ThongSSHApp(Adw.Application):
+class MicroThongSSHApp(Adw.Application):
     def __init__(self, **kwargs):
         super().__init__(application_id=APP_ID, **kwargs)
         # ✨ Register resources in the constructor, BEFORE creating the window
         try:
-            res_path = resource_path("thongssh.gresource") # Use the helper function
+            res_path = resource_path("microthongssh.gresource") # Use the helper function
             Gio.resources_register(Gio.Resource.load(res_path))
         except gi.repository.GLib.GError:
             logging.debug("Resources already registered, skipping.")
         self._apply_native_font()
-        self.apply_macos_dock_icon()
+        self._apply_macos_dock_icon()
         self.connect('activate', self.on_activate)
 
-    def apply_macos_dock_icon(self):
+    def _apply_macos_dock_icon(self):
         # GTK's icon-theme machinery (set_icon_name, etc.) has no reach into
         # the macOS Dock/Cmd-Tab switcher — that's owned by AppKit and keyed
         # off the running process, not a .desktop file. Set it directly via
-        # NSApplication so the icon shows even for a bare `python3 thongssh.py`
+        # NSApplication so the icon shows even for a bare `python3 microthongssh.py`
         # with no .app bundle involved.
-        #
-        # Public (no leading underscore): also called from SettingsDialog to
-        # refresh the Dock icon immediately after the user changes it, not
-        # just once at startup.
         if sys.platform != "darwin":
             return
         try:
@@ -57,8 +53,7 @@ class ThongSSHApp(Adw.Application):
         except ImportError:
             logging.warning("Dock icon: pyobjc-framework-Cocoa not installed; skipping native Dock icon.")
             return
-        icon_stem = SettingsManager().get("interface.icon")
-        icon_path = resource_path(f"icons/{icon_stem}.png")
+        icon_path = resource_path(f"icons/{APP_ICON_NAME}.png")
         image = NSImage.alloc().initWithContentsOfFile_(icon_path)
         if image is None:
             logging.warning(f"Dock icon: could not load image from {icon_path}")
@@ -78,7 +73,7 @@ class ThongSSHApp(Adw.Application):
     def on_activate(self, app):
         # If the window doesn't exist yet, create it.
         if not self.props.active_window:
-            self.win = ThongSSHWindow(application=self)
+            self.win = MicroThongSSHWindow(application=self)
         # Present the window. This ensures it's shown correctly on subsequent activations.
         self.props.active_window.present()
 
@@ -96,7 +91,7 @@ def main():
     @atexit.register
     def kill_all_sessions():
         logging.info("Exiting... Killing all active sessions.")
-        for term, pid in ThongSSHWindow.open_sessions.values():
+        for term, pid in MicroThongSSHWindow.open_sessions.values():
             try:
                 os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -104,7 +99,7 @@ def main():
             except TypeError:
                 logging.warning(f"Cannot kill PID: {pid}, it's not an int")
 
-    app = ThongSSHApp()
+    app = MicroThongSSHApp()
     return app.run(sys.argv)
 
 if __name__ == '__main__':

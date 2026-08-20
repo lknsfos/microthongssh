@@ -79,7 +79,7 @@ class SftpWidget(Gtk.Box):
         self._sftp_lock = threading.RLock() # Serialises all sftp_client calls across threads
         self.connection_check_timer_id = None # To store the ID of the connection check timer
 
-        self.temp_dir = tempfile.mkdtemp(prefix="thongssh_sftp_")
+        self.temp_dir = tempfile.mkdtemp(prefix="microthongssh_sftp_")
         self.file_monitors = {} # {local_temp_path: (monitor, remote_path)}
         self._log_message(f"Created temporary directory for remote editing: {self.temp_dir}")
 

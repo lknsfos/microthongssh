@@ -14,7 +14,7 @@
 #   REF       — branch/tag/commit to build (default: remote default branch)
 #   SRC       — use an existing source tree instead of cloning
 #   VERSION   — override package version
-#               (default: __version__ from thongssh_gtk/constants.py)
+#               (default: __version__ from microthongssh_gtk/constants.py)
 #   RELEASE   — package release/revision (default: 1)
 #   OUTDIR    — where to put built packages (default: $PWD/dist)
 #
@@ -28,7 +28,7 @@
 
 set -euo pipefail
 
-APP=thongssh
+APP=microthongssh
 REPO_URL="${REPO_URL:-https://github.com/lknsfos/thongssh.git}"
 
 TARGET="${1:-all}"
@@ -44,7 +44,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -n "${SRC:-}" ]]; then
     SRC_ROOT="$(cd "$SRC" && pwd)"
     echo "==> Using existing source tree: $SRC_ROOT"
-elif [[ -d "$SCRIPT_DIR/../thongssh_gtk" ]]; then
+elif [[ -d "$SCRIPT_DIR/../microthongssh_gtk" ]]; then
     SRC_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
     echo "==> Running inside repo checkout: $SRC_ROOT"
 else
@@ -60,27 +60,27 @@ else
     }
 fi
 
-[[ -f "$SRC_ROOT/thongssh_gtk/constants.py" ]] || {
-    echo "!! $SRC_ROOT does not look like a thongssh source tree" >&2; exit 1; }
+[[ -f "$SRC_ROOT/microthongssh_gtk/constants.py" ]] || {
+    echo "!! $SRC_ROOT does not look like a microthongssh source tree" >&2; exit 1; }
 
 # --- app id -------------------------------------------------------------------
 # Read straight out of constants.py so it can never drift from the real app id
 # (StartupWMClass/dock matching relies on this being correct).
 APP_ID="$(sed -nE 's/^APP_ID[[:space:]]*=[[:space:]]*["'\'']([^"'\'']+)["'\''].*/\1/p' \
-    "$SRC_ROOT/thongssh_gtk/constants.py" | head -1)"
-[[ -n "$APP_ID" ]] || { echo "!! Could not read APP_ID from thongssh_gtk/constants.py" >&2; exit 1; }
+    "$SRC_ROOT/microthongssh_gtk/constants.py" | head -1)"
+[[ -n "$APP_ID" ]] || { echo "!! Could not read APP_ID from microthongssh_gtk/constants.py" >&2; exit 1; }
 
 # --- version ----------------------------------------------------------------
 # Priority: $VERSION env override > __version__ in constants.py > git tag
 if [[ -z "${VERSION:-}" ]]; then
     VERSION="$(sed -nE 's/^__version__[[:space:]]*=[[:space:]]*["'\'']([^"'\'']+)["'\''].*/\1/p' \
-        "$SRC_ROOT/thongssh_gtk/constants.py" | head -1)"
+        "$SRC_ROOT/microthongssh_gtk/constants.py" | head -1)"
 fi
 if [[ -z "${VERSION:-}" ]] && git -C "$SRC_ROOT" describe --tags --abbrev=0 >/dev/null 2>&1; then
     VERSION="$(git -C "$SRC_ROOT" describe --tags --abbrev=0 | sed 's/^v//')"
 fi
 if [[ -z "${VERSION:-}" ]]; then
-    echo "!! Cannot determine version: no \$VERSION, no __version__ in thongssh_gtk/constants.py, no git tag" >&2
+    echo "!! Cannot determine version: no \$VERSION, no __version__ in microthongssh_gtk/constants.py, no git tag" >&2
     exit 1
 fi
 
@@ -96,9 +96,6 @@ mkdir -p "$OUTDIR"
 # full-size PNG under 512x512/ if no resizer is available (GTK scales it).
 ICON_SIZES="512 256 128 64 48"
 ICON_DIR=""
-# Two icon variants are shipped: the Safe icon as the default themed icon
-# ($APP_ID) and the Original as a second named icon ($APP_ID.orig), so the
-# in-app icon switcher can point a user-local .desktop override at it.
 prepare_icons() {
     ICON_DIR="$BUILD_ROOT/icons"
     rm -rf "$ICON_DIR"; install -d "$ICON_DIR"
@@ -111,24 +108,20 @@ prepare_icons() {
         ICON_SIZES="512"
     }
 
-    local variant src stem s
-    for variant in "thongssh:default" "thongssh_orig:orig"; do
-        src="$SRC_ROOT/thongssh_gtk/icons/${variant%%:*}.png"
-        stem="${variant##*:}"
-        for s in $ICON_SIZES; do
-            case "$resizer" in
-                pil) python3 -c "from PIL import Image; Image.open('$src').resize(($s,$s), Image.LANCZOS).save('$ICON_DIR/$stem-$s.png')" ;;
-                "")  cp "$src" "$ICON_DIR/$stem-$s.png" ;;
-                *)   "$resizer" "$src" -resize "${s}x${s}" "$ICON_DIR/$stem-$s.png" ;;
-            esac
-        done
+    local src="$SRC_ROOT/microthongssh_gtk/icons/microthongssh.png" s
+    for s in $ICON_SIZES; do
+        case "$resizer" in
+            pil) python3 -c "from PIL import Image; Image.open('$src').resize(($s,$s), Image.LANCZOS).save('$ICON_DIR/icon-$s.png')" ;;
+            "")  cp "$src" "$ICON_DIR/icon-$s.png" ;;
+            *)   "$resizer" "$src" -resize "${s}x${s}" "$ICON_DIR/icon-$s.png" ;;
+        esac
     done
-    echo "==> Icons prepared (default + orig): $ICON_SIZES"
+    echo "==> Icons prepared: $ICON_SIZES"
 }
 
 # --- stage a common rootfs ----------------------------------------------------
-# /usr/lib/thongssh/                 — the app itself
-# /usr/bin/thongssh                  — launcher
+# /usr/lib/microthongssh/             — the app itself
+# /usr/bin/microthongssh              — launcher
 # /usr/share/applications/           — .desktop
 # /usr/share/icons/hicolor/...       — icon
 stage_rootfs() {
@@ -139,17 +132,17 @@ stage_rootfs() {
                "$ROOT/usr/share/applications" \
                "$ROOT/usr/share/doc/$APP"
 
-    cp "$SRC_ROOT/thongssh.py" "$ROOT/usr/lib/$APP/"
-    cp -r "$SRC_ROOT/thongssh_gtk" "$ROOT/usr/lib/$APP/"
+    cp "$SRC_ROOT/microthongssh.py" "$ROOT/usr/lib/$APP/"
+    cp -r "$SRC_ROOT/microthongssh_gtk" "$ROOT/usr/lib/$APP/"
     find "$ROOT/usr/lib/$APP" -name '__pycache__' -type d -exec rm -rf {} + || true
     find "$ROOT/usr/lib/$APP" -name '*.pyc' -delete || true
-    chmod 0755 "$ROOT/usr/lib/$APP/thongssh.py"
+    chmod 0755 "$ROOT/usr/lib/$APP/microthongssh.py"
 
-    # Launcher. thongssh.py adds its own dir to sys.path, so thongssh_gtk
-    # resolves without PYTHONPATH tricks.
+    # Launcher. microthongssh.py adds its own dir to sys.path, so
+    # microthongssh_gtk resolves without PYTHONPATH tricks.
     cat > "$ROOT/usr/bin/$APP" <<'EOF'
 #!/bin/sh
-exec /usr/bin/python3 /usr/lib/thongssh/thongssh.py "$@"
+exec /usr/bin/python3 /usr/lib/microthongssh/microthongssh.py "$@"
 EOF
     chmod 0755 "$ROOT/usr/bin/$APP"
 
@@ -171,10 +164,8 @@ EOF
 
     local s
     for s in $ICON_SIZES; do
-        install -D -m0644 "$ICON_DIR/default-$s.png" \
+        install -D -m0644 "$ICON_DIR/icon-$s.png" \
             "$ROOT/usr/share/icons/hicolor/${s}x${s}/apps/$APP_ID.png"
-        install -D -m0644 "$ICON_DIR/orig-$s.png" \
-            "$ROOT/usr/share/icons/hicolor/${s}x${s}/apps/$APP_ID.orig.png"
     done
 
     cp "$SRC_ROOT/README.md" "$ROOT/usr/share/doc/$APP/"
@@ -237,12 +228,11 @@ build_rpm() {
     # Source tarball
     local TARDIR="$TOP/SOURCES/$APP-$VERSION"
     install -d "$TARDIR"
-    cp -r "$SRC_ROOT/thongssh.py" "$SRC_ROOT/thongssh_gtk" "$SRC_ROOT/README.md" "$TARDIR/"
+    cp -r "$SRC_ROOT/microthongssh.py" "$SRC_ROOT/microthongssh_gtk" "$SRC_ROOT/README.md" "$TARDIR/"
     install -d "$TARDIR/hicolor-icons"
     local s
     for s in $ICON_SIZES; do
-        cp "$ICON_DIR/default-$s.png" "$TARDIR/hicolor-icons/default-$s.png"
-        cp "$ICON_DIR/orig-$s.png"    "$TARDIR/hicolor-icons/orig-$s.png"
+        cp "$ICON_DIR/icon-$s.png" "$TARDIR/hicolor-icons/icon-$s.png"
     done
     find "$TARDIR" -name '__pycache__' -type d -exec rm -rf {} + || true
     tar -C "$TOP/SOURCES" -czf "$TOP/SOURCES/$APP-$VERSION.tar.gz" "$APP-$VERSION"
@@ -293,13 +283,13 @@ Pre-alpha / experimental software.
 
 %install
 install -d %{buildroot}%{_prefix}/lib/%{name}
-cp -r thongssh.py thongssh_gtk %{buildroot}%{_prefix}/lib/%{name}/
-chmod 0755 %{buildroot}%{_prefix}/lib/%{name}/thongssh.py
+cp -r microthongssh.py microthongssh_gtk %{buildroot}%{_prefix}/lib/%{name}/
+chmod 0755 %{buildroot}%{_prefix}/lib/%{name}/microthongssh.py
 
 install -d %{buildroot}%{_bindir}
 cat > %{buildroot}%{_bindir}/%{name} <<'EOF'
 #!/bin/sh
-exec /usr/bin/python3 /usr/lib/thongssh/thongssh.py "\$@"
+exec /usr/bin/python3 /usr/lib/%{name}/%{name}.py "\$@"
 EOF
 chmod 0755 %{buildroot}%{_bindir}/%{name}
 
@@ -319,10 +309,8 @@ StartupWMClass=%{app_id}
 EOF
 
 for s in %{icon_sizes}; do
-    install -D -m0644 "hicolor-icons/default-\$s.png" \\
+    install -D -m0644 "hicolor-icons/icon-\$s.png" \\
         "%{buildroot}%{_datadir}/icons/hicolor/\${s}x\${s}/apps/%{app_id}.png"
-    install -D -m0644 "hicolor-icons/orig-\$s.png" \\
-        "%{buildroot}%{_datadir}/icons/hicolor/\${s}x\${s}/apps/%{app_id}.orig.png"
 done
 
 %files
@@ -330,7 +318,7 @@ done
 %{_prefix}/lib/%{name}/
 %{_bindir}/%{name}
 %{_datadir}/applications/%{app_id}.desktop
-%{_datadir}/icons/hicolor/*/apps/%{app_id}*.png
+%{_datadir}/icons/hicolor/*/apps/%{app_id}.png
 
 %changelog
 * $(LC_ALL=C date '+%a %b %d %Y') lknsfos <lknsfos@users.noreply.github.com> - $VERSION-$RELEASE

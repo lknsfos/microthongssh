@@ -2,7 +2,7 @@
 Name=MicroThongSSH
 Comment=SSH Connection Manager
 Exec=python3 __APP_DIR__/thongssh.py
-Icon=__APP_DIR__/thongssh_gtk/icons/thongssh.png
+Icon=__APP_DIR__/thongssh_gtk/icons/microthongssh.png
 Type=Application
 Terminal=false
 Categories=GTK;GNOME;Utility;Network;
