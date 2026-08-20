@@ -21,8 +21,7 @@ import subprocess
 
 from gi.repository import Gtk, Adw, Gdk, GLib, Vte, Pango, Gio, GObject
 
-from .constants import APP_ID, COL_NAME, COL_TYPE, COL_ICON, COL_DATA, AI_STANDARD_PROVIDERS, CLI_STANDARD_PROVIDERS, WATERMARK_POSITIONS, resource_path, __version__
-from .cli_providers import is_available as cli_is_available
+from .constants import APP_ID, COL_NAME, COL_TYPE, COL_ICON, COL_DATA, WATERMARK_POSITIONS, resource_path, __version__
 from .dialogs import InputDialog, HostDialog, GroupDialog, BatchCommandDialog, QuickyDialog # Removed SettingsDialog
 from .send_file import SendFileDialog, guess_remote_cwd
 from .config import load_and_migrate_config, save_config, CONFIG_DIR
@@ -31,8 +30,6 @@ from .settings import SettingsManager
 from .launcher_icon import apply_launcher_icon
 from .keyring import KeyringManager
 from .sftp_widget import SftpWidget
-from .ai_panel import AiPanel
-from .provider_badges import icon_name_for as _icon_name_for, badge_family as _badge_family, badge_text as _badge_text
 from .colors import get_scheme_colors
 from .widgets import PositionGrid, set_split_button_active_style
 from . import settings_sync
@@ -121,18 +118,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
 
         self.setup_global_menu(header_bar)
 
-        # Single toggle for the whole AI panel, next to the system menu —
-        # per-provider buttons live inside the panel's own header instead
-        # (see AiPanel.provider_button_box / refresh_ai_provider_buttons).
-        # Hidden by default; refresh_ai_provider_buttons() decides whether
-        # anything is actually configured before showing it, and it stays
-        # hidden entirely whenever Settings -> AI's "Disable AI" is on.
-        self.ai_toggle_button = Gtk.ToggleButton(label=_("AI"))
-        self.ai_toggle_button.set_tooltip_text(_("AI Chat"))
-        self.ai_toggle_button.set_visible(False)
-        self.ai_toggle_button.connect("toggled", self._on_ai_toggle_button_toggled)
-        header_bar.pack_end(self.ai_toggle_button)
-
         # Plain button, not a toggle — every click just force-syncs. Hidden
         # entirely unless Settings -> Sync has it enabled (see
         # refresh_sync_button_visibility, called once here and again from
@@ -160,7 +145,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         self.sync_button.set_menu_model(sync_menu_model)
 
         self.main_box.append(header_bar)
-        self._ai_provider_buttons = {}
 
         self.sidebar_toggle_button = Gtk.ToggleButton(icon_name="go-previous-symbolic", active=True)
         self.sidebar_toggle_button.set_tooltip_text(_("Toggle Sidebar"))
@@ -295,36 +279,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         self.terminal_overlay.set_hexpand(True)
         self.terminal_overlay.set_vexpand(True)
 
-        # AI chat panel — hidden by default, revealed by a header-bar
-        # provider button (see refresh_ai_provider_buttons). Built once and
-        # never destroyed, so collapsing it never loses conversation state.
-        self.ai_panel = AiPanel(self, self.settings_manager, self.keyring)
-        self.ai_panel.set_visible(False)
-
-        # Nested Paned so the AI panel gets its own independent, resizable,
-        # cacheable width without disturbing self.paned (left sidebar) or
-        # the split/tab machinery, which is keyed entirely off
-        # self.terminal_overlay's own children (see _apply_pane_layout).
-        self.center_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        self.center_paned.set_start_child(self.terminal_overlay)
-        self.center_paned.set_resize_start_child(True)
-        self.center_paned.set_shrink_start_child(True)
-        self.center_paned.set_end_child(self.ai_panel)
-        self.center_paned.set_resize_end_child(False)
-        self.center_paned.set_shrink_end_child(True)
-        self.center_paned.set_vexpand(True)
-        self.center_paned.set_hexpand(True)
-
-        self._last_ai_panel_width = None
-        def _track_ai_panel_width(*_args):
-            if self.ai_panel.get_visible():
-                total = self.center_paned.get_width()
-                position = self.center_paned.get_position()
-                if total > 0:
-                    self._last_ai_panel_width = total - position
-        self.center_paned.connect("notify::position", _track_ai_panel_width)
-
-        self.paned.set_end_child(self.center_paned)
+        self.paned.set_end_child(self.terminal_overlay)
 
 
         
@@ -526,10 +481,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         key_controller_window.connect("key-pressed", self.on_window_key_pressed)
         self.add_controller(key_controller_window)
 
-        # Build the header-bar's per-provider AI buttons now that
-        # self.keyring, self.settings_manager and self.ai_panel all exist.
-        self.refresh_ai_provider_buttons()
-
         self.sync_timer_id = None
         self.sync_in_progress = False
         self.refresh_sync_button_visibility()
@@ -627,8 +578,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         state["maximized"] = maximized
         if getattr(self, "_last_left_panel_width", None):
             state["left_panel_width"] = self._last_left_panel_width
-        if getattr(self, "_last_ai_panel_width", None):
-            state["ai_panel_width"] = self._last_ai_panel_width
         if getattr(self, "_last_quickies_split_ratio", None):
             state["quickies_split_ratio"] = self._last_quickies_split_ratio
         logging.debug(f"Saving window state on close: {state}")
@@ -711,101 +660,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             font-weight: 600;
             background: none;
         }
-        .ai-bubble-user {
-            background-color: alpha(@accent_color, 0.12);
-            border-radius: 8px;
-            padding: 4px 8px;
-        }
-        .ai-bubble-assistant {
-            background-color: alpha(currentColor, 0.06);
-            border-radius: 8px;
-            padding: 4px 8px;
-        }
-        .ai-typing-indicator {
-            background-color: alpha(@accent_color, 0.15);
-            border-radius: 8px;
-            padding: 8px 12px;
-        }
-        /* Per-message avatar, at the start of every chat bubble — a plain
-           icon (user) or a small badge (assistant: real provider logo if
-           provider_badges.py has one, else initials). ai-avatar sizes the
-           square; ai-avatar-badge is only the text-initials fallback case,
-           tinted via whichever .ai-provider-badge-* class is also applied
-           (background-color here rides on "color" set by that class, so
-           it stays in sync with the header-bar buttons with no per-family
-           repetition needed). */
-        .ai-avatar {
-            min-width: 22px;
-            min-height: 22px;
-        }
-        .ai-avatar-user {
-            color: alpha(currentColor, 0.6);
-        }
-        .ai-avatar-badge {
-            background-color: alpha(currentColor, 0.25);
-            border-radius: 6px;
-            font-weight: bold;
-            font-size: 10px;
-        }
-        .markdown-code-block {
-            background-color: alpha(currentColor, 0.08);
-            border-radius: 6px;
-            padding: 2px 6px;
-            margin: 2px 0;
-        }
-        /* Every chat-message segment is a Gtk.TextView, whose default
-           ".view" styling paints its own input-field-like background —
-           without this override, each segment (plain text, list, code)
-           showed up as its own separate white/boxed field instead of one
-           flowing bubble. Both the "textview" node itself and its "text"
-           sub-node (where GTK4 actually paints the content background)
-           need the override. */
-        textview.markdown-plain-text,
-        textview.markdown-plain-text text {
-            background-color: transparent;
-        }
-        textview.markdown-code-text,
-        textview.markdown-code-text text {
-            background-color: transparent;
-            font-family: Monospace;
-        }
-        /* Same footprint as the plain icon buttons next to it (batch
-           command, split view, ...) — was previously sized by its text
-           label alone and looked oversized/inconsistent next to them. */
-        .ai-provider-button {
-            min-width: 22px;
-            min-height: 22px;
-            padding: 2px 4px;
-            font-size: 11px;
-            font-weight: bold;
-        }
-        /* Per-provider tint — some are a real logo (recolored symbolic
-           icon), some fall back to plain initials (see provider_badges.py),
-           either way just a distinguishing hue. Color-only when
-           unchecked; a background fill only appears on :checked, so pressed
-           vs. unpressed stays obvious instead of both looking identically
-           tinted (that was the "can't tell if it's pressed" bug). */
-        .ai-provider-badge-claude { color: #cc785c; }
-        .ai-provider-badge-claude:checked { background-color: alpha(#cc785c, 0.35); }
-        .ai-provider-badge-gemini { color: #4285f4; }
-        .ai-provider-badge-gemini:checked { background-color: alpha(#4285f4, 0.35); }
-        .ai-provider-badge-chatgpt { color: #10a37f; }
-        .ai-provider-badge-chatgpt:checked { background-color: alpha(#10a37f, 0.35); }
-        .ai-provider-badge-grok { color: #6b6b6b; }
-        .ai-provider-badge-grok:checked { background-color: alpha(#6b6b6b, 0.35); }
-        .ai-provider-badge-deepseek { color: #4d6bfe; }
-        .ai-provider-badge-deepseek:checked { background-color: alpha(#4d6bfe, 0.35); }
-        .ai-provider-badge-custom { color: @accent_color; }
-        .ai-provider-badge-custom:checked { background-color: alpha(@accent_color, 0.35); }
-        /* CLI-tool buttons (local subprocess, not a network API) — same
-           color language as their API counterparts, distinguished only by
-           tooltip/hue, not an extra marking on the button itself. */
-        .ai-provider-badge-cli-claude { color: #cc785c; }
-        .ai-provider-badge-cli-claude:checked { background-color: alpha(#cc785c, 0.35); }
-        .ai-provider-badge-cli-codex { color: #9b59b6; }
-        .ai-provider-badge-cli-codex:checked { background-color: alpha(#9b59b6, 0.35); }
-        .ai-provider-badge-cli-custom { color: @accent_color; }
-        .ai-provider-badge-cli-custom:checked { background-color: alpha(@accent_color, 0.35); }
         /* Quickies' Edit/Delete buttons — "flat" alone still keeps the
            theme's normal button min-size (taller than a plain text line);
            this shrinks the clickable box itself down to match. */
@@ -1510,150 +1364,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         if "terminal" in result.changed_categories or "general" in result.changed_categories:
             self.apply_watermark_settings_to_all()
         return False
-
-    def refresh_ai_provider_buttons(self):
-        """Rebuilds the AI panel's per-provider toggle buttons (in its own
-        header, see AiPanel.provider_button_box) from current keyring/
-        settings state — one button per API provider with a usable key,
-        plus one per CLI tool whose binary is actually found on PATH — and
-        shows/hides the header-bar's single AI toggle button based on
-        whether anything is actually configured. Called once at startup
-        and again from SettingsDialog.on_apply whenever keys/commands
-        change, so the UI reacts immediately with no restart needed."""
-        for btn in self._ai_provider_buttons.values():
-            self.ai_panel.provider_button_box.remove(btn)
-        self._ai_provider_buttons = {}
-
-        if self.settings_manager.get("ai.disabled"):
-            # Settings -> AI's master switch: no header button, no keyring
-            # lookups, no probing PATH for claude/codex — as close to "this
-            # feature doesn't exist" as the app can guarantee, for anyone
-            # who doesn't want the app touching AI in any way.
-            if self.ai_panel.get_visible():
-                self.ai_panel.set_visible(False)
-            self.ai_toggle_button.set_visible(False)
-            return
-
-        configured = [
-            (pid, label) for pid, label in AI_STANDARD_PROVIDERS
-            if self.keyring.load_password(f"ai:{pid}")
-        ]
-        for cp in self.settings_manager.get("ai.custom_providers") or []:
-            has_key = self.keyring.load_password(f"ai:custom:{cp['id']}")
-            if has_key or not cp.get("has_key", True):
-                configured.append((f"custom:{cp['id']}", cp.get("name") or _("Custom")))
-
-        cli_overrides = self.settings_manager.get("cli.commands") or {}
-        for cli_id, cli_label, default_command in CLI_STANDARD_PROVIDERS:
-            command = cli_overrides.get(cli_id) or default_command
-            if cli_is_available(command):
-                configured.append((f"cli:{cli_id}", cli_label))
-        for tool in self.settings_manager.get("cli.custom_tools") or []:
-            if cli_is_available(tool.get("command", "")):
-                configured.append((f"cli:custom:{tool['id']}", tool.get("name") or _("Custom CLI")))
-
-        self.ai_toggle_button.set_visible(bool(configured))
-        if not configured and self.ai_panel.get_visible():
-            self.ai_panel.set_visible(False)
-
-        for provider_id, label in configured:
-            family = _badge_family(provider_id)
-            icon_name = _icon_name_for(provider_id)
-            if icon_name:
-                image = Gtk.Image.new_from_icon_name(icon_name)
-                image.set_pixel_size(16)  # matches the sibling icon buttons' default symbolic size
-                button = Gtk.ToggleButton(child=image)
-            else:
-                button = Gtk.ToggleButton(label=_badge_text(label))
-            # "ai-provider-button" sizes/shapes it like a plain icon button;
-            # the per-family class tints it (text color for a label badge,
-            # or the recolored symbolic icon itself), and only the
-            # :checked state gets a background fill — so pressed vs.
-            # unpressed stays visually obvious instead of both looking tinted.
-            button.add_css_class("ai-provider-button")
-            button.add_css_class(f"ai-provider-badge-{family}")
-            button.set_tooltip_text(label)
-            button.set_active(self.ai_panel.active_provider_id == provider_id)
-            button.connect("toggled", self._on_ai_provider_button_toggled, provider_id)
-            self.ai_panel.provider_button_box.append(button)
-            self._ai_provider_buttons[provider_id] = button
-
-        # Gtk.FlowBox's own natural-width request scales with
-        # max-children-per-line *regardless of how many children it
-        # actually has* (confirmed: leaving it at some fixed "big enough"
-        # number like 999 made it request a natural width in the
-        # thousands of pixels even with 2 buttons) — always wider than
-        # available, so it always claimed the full row and halign=CENTER
-        # (see AiPanel.__init__) had nothing to center. Matching it to the
-        # real count keeps the natural-width request sane, while still
-        # wrapping to a second row if there's genuinely not enough width
-        # for all of them on one line.
-        if configured:
-            self.ai_panel.provider_button_box.set_max_children_per_line(len(configured))
-
-        # No provider was ever active (first run) — default to the first
-        # configured one so the panel always has *something* selected the
-        # first time it's opened, rather than an empty "no provider" state.
-        if configured and self.ai_panel.active_provider_id not in self._ai_provider_buttons:
-            first_id = configured[0][0]
-            self._ai_provider_buttons[first_id].set_active(True)
-
-    def _on_ai_toggle_button_toggled(self, button):
-        """The header-bar's single AI button — shows or collapses the
-        panel. Conversation state and the active provider are untouched by
-        hiding it; the "X provider buttons in the panel header (see
-        _on_ai_provider_button_toggled) are what pick who gets the next
-        message, not this."""
-        self.ai_panel.set_visible(button.get_active())
-        if not button.get_active():
-            return
-        self._apply_ai_panel_width()
-
-    def _on_ai_provider_button_toggled(self, button, provider_id):
-        # These act as a radio group, always exactly one pressed while any
-        # provider is configured — the panel's own visibility is the
-        # header AI button's job now (_on_ai_toggle_button_toggled), not
-        # this button's. Clicking the already-active provider's button
-        # would otherwise leave it un-pressed with nothing to switch to;
-        # just force it back on instead of switching away from anything.
-        if not button.get_active():
-            button.handler_block_by_func(self._on_ai_provider_button_toggled)
-            button.set_active(True)
-            button.handler_unblock_by_func(self._on_ai_provider_button_toggled)
-            return
-
-        # Pressing a different provider's button: un-press every other
-        # button without recursing back into this handler, then switch.
-        for pid, other_button in self._ai_provider_buttons.items():
-            if pid != provider_id and other_button.get_active():
-                other_button.handler_block_by_func(self._on_ai_provider_button_toggled)
-                other_button.set_active(False)
-                other_button.handler_unblock_by_func(self._on_ai_provider_button_toggled)
-
-        self.ai_panel.set_active_provider(provider_id)
-
-    def _apply_ai_panel_width(self):
-        """Enforces the cached/default width once the panel becomes
-        visible — a just-shown pane with no natural size would otherwise
-        get squeezed to a sliver (mirrors sftp_widget.py's realize-then-
-        set_position pattern for the same problem). Capped attempts (not
-        an unconditional retry-forever idle callback) — if the width
-        somehow never becomes positive, give up quietly instead of
-        spinning a CPU core indefinitely; see ai_panel.py's chat_paned
-        setup for a real instance of that exact bug."""
-        attempts = [0]
-        def _apply_width():
-            total = self.center_paned.get_width()
-            if total <= 0:
-                attempts[0] += 1
-                return attempts[0] < 30  # ~0.5s ceiling, then give up
-            # No cached width yet (first-ever open): default to ~25% of the
-            # available space rather than a fixed pixel guess, so it scales
-            # with the user's actual window size.
-            width = self._last_ai_panel_width or int(total * 0.25)
-            self.center_paned.set_position(max(0, total - width))
-            return False
-        GLib.idle_add(_apply_width)
 
     def on_toggle_search(self, *args):
         """Moves focus into the always-visible search entry, selecting any
@@ -3177,19 +2887,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         stream.close(None)  # steal_as_bytes() asserts the stream is closed first
         text = bytes(stream.steal_as_bytes().get_data()).decode("utf-8", errors="replace")
         return text.rstrip("\n")
-
-    def get_terminal_context_snippet(self):
-        """Read-only helper for the AI panel's "attach context" button:
-        the active terminal's current selection if there is one, otherwise
-        the last ~20 lines of its output. Returns None if there's no active
-        terminal at all. Never called automatically — only on explicit
-        user action, so the AI never sees terminal content unasked."""
-        terminal = self.get_active_terminal()
-        if terminal is None:
-            return None
-        if terminal.get_has_selection():
-            return terminal.get_text_selected(Vte.Format.TEXT)
-        return "\n".join(self._dump_terminal_text(terminal).splitlines()[-20:])
 
     def _tick_session_log(self, page_widget):
         """Recurring GLib.timeout_add callback — returning False cancels it,

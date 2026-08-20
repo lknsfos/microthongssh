@@ -10,13 +10,10 @@ from pathlib import Path
 _DEFAULT_CONFIG_DIR = Path.home() / ".config" / "microthongssh"
 
 # Cache storage — regenerable/lower-stakes data that doesn't belong next to
-# hosts.json/settings.json. Currently just AI chat history (see
-# ai_chat_store.py): it lives on this machine only (no provider is asked to
-# retain it, and several — CLI tools, some self-hosted endpoints — couldn't
-# even if asked), so somewhere has to. Deliberately not affected by the
-# .config_path pointer (that's about separating *configuration* between
-# checkouts, not chat history) and not platform-specific like the config
-# dir isn't either — same plain, unconditional layout on every OS.
+# hosts.json/settings.json. Not currently used by anything in this stripped-
+# down build, but kept as general-purpose infrastructure (deliberately not
+# affected by the .config_path pointer, and not platform-specific, same as
+# CONFIG_DIR) in case a future feature needs a plain on-disk cache dir.
 CACHE_DIR = Path.home() / ".cache" / "microthongssh"
 
 

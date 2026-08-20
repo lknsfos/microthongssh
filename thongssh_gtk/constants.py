@@ -28,53 +28,6 @@ def resource_path(relative_path):
     COL_DATA
 ) = range(4)
 
-# The 5 AI providers with a plain per-key REST chat API (id, display label).
-# Copilot is deliberately excluded — it has no public key+chat REST API for
-# third-party apps, unlike the others.
-AI_STANDARD_PROVIDERS = [
-    ("claude", "Claude"),
-    ("gemini", "Gemini"),
-    ("chatgpt", "ChatGPT"),
-    ("grok", "Grok"),
-    ("deepseek", "DeepSeek"),
-]
-
-# Locally-installed CLI tools the chat panel can talk to instead of a REST
-# API (id, display label, default command template). "{message}" and
-# "{system_prompt}" are each substituted as their own single argv element —
-# never string-concatenated into a shell command — so arbitrary content can
-# never break out into shell syntax. The user installs these themselves
-# (npm, etc.); we only care that we can pipe a message in and read a reply
-# back out. Claude's template feeds the shared system prompt straight to
-# --append-system-prompt (confirmed via `claude --help`), giving it real
-# system-level priority instead of being buried in the user-turn text,
-# which is what let it "forget" the no-local-execution instruction after a
-# few turns. Codex has no known equivalent flag, so it falls back to the
-# generic prepend-into-message behavior (see cli_providers._build_argv).
-# --skip-git-repo-check: every CLI provider call runs in cli_providers.py's
-# own scratch temp directory (_get_neutral_cwd), never a real project — on
-# purpose, so the tool can't mistake a plain chat question for "look at my
-# codebase". Codex refuses to run at all outside a directory it trusts
-# (a git repo, or one explicitly marked trusted) unless told to skip that
-# check, which is exactly right here: there's nothing in that throwaway
-# directory to protect. Without it, codex just hangs waiting on stdin for
-# a confirmation prompt that never comes, then exits with "Not inside a
-# trusted directory and --skip-git-repo-check was not specified."
-CLI_STANDARD_PROVIDERS = [
-    ("claude", "Claude Code", "claude -p --append-system-prompt {system_prompt} {message}"),
-    ("codex", "Codex", "codex exec --skip-git-repo-check {message}"),
-]
-
-# Suggested values for Settings -> AI -> CLI Client's Model picker — there's
-# no "list models" API for a local CLI tool the way there is for an HTTP
-# provider (see ai_providers.list_models), so this is just a starting point;
-# the field is always free-text too. Left empty for a tool with no confirmed
-# model aliases, rather than guessing — a wrong preset is worse than none.
-CLI_MODEL_PRESETS = {
-    "claude": ["opus", "sonnet", "haiku"],
-    "codex": [],
-}
-
 # The terminal watermark's 9 anchor points (id, display label) — id is what's
 # stored in interface.watermark_position; window.py maps id -> a
 # (Gtk.Align, Gtk.Align) pair for actually positioning the overlay label.
