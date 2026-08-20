@@ -1,6 +1,6 @@
 # MicroThongSSH
 
-A minimal fork of [ThongSSH](https://github.com/lknsfos/thongssh), a GTK4/libadwaita SSH, Telnet, and SFTP client. Same author (lknsfos), same MIT license — this fork simply strips ThongSSH down to a smaller, more focused terminal client by removing everything that isn't core connection management.
+[ThongSSH](https://github.com/lknsfos/thongssh) already promised minimal coverage. Turns out "minimal" still left an AI chat panel, cloud sync, and a Quickies drawer hanging out where they didn't need to be. If you always felt the original was a little too modest — technically a thong, but somehow still covering more than strictly necessary — MicroThongSSH is the answer: same GTK4/libadwaita/VTE frame underneath, trimmed down to just enough SSH, Telnet, and SFTP to cover the essentials and nothing else. Same author (lknsfos), same MIT license, a lot less fabric.
 
 ## What's included
 
@@ -16,7 +16,7 @@ A minimal fork of [ThongSSH](https://github.com/lknsfos/thongssh), a GTK4/libadw
 
 ## What's deliberately NOT included
 
-This fork removes several ThongSSH features to keep the client small and focused:
+This fork removes several ThongSSH features to keep the client small and focused — consider it liposuction, not censorship:
 
 * **AI panel** — no chat sidebar, no API/CLI provider integrations.
 * **Cloud-folder settings sync** — no cross-machine sync of hosts/settings via a shared folder.
@@ -40,7 +40,7 @@ Full history of what changed lives in [release_notes.md](release_notes.md) and i
 
 ## Packages & updates
 
-Prebuilt `.deb`, `.rpm`, and macOS `.dmg` packages for the original ThongSSH are on its own [Releases page](https://github.com/lknsfos/thongssh/releases). This fork ships as source only — use the build scripts under `build-packages/` if you want a native package of MicroThongSSH itself.
+Prebuilt `.deb`, `.rpm`, and macOS `.dmg` packages for the original, more fully-covered ThongSSH are on its own [Releases page](https://github.com/lknsfos/thongssh/releases). This fork ships as source only — use the build scripts under `build-packages/` if you want a native package of MicroThongSSH itself.
 
 ## System dependencies
 
@@ -100,4 +100,4 @@ If that complains about a missing `gi` module, make sure the venv was created fr
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Same license and author as the original ThongSSH project. Use it, fork it, ship it internally, whatever; no warranty, no strings attached.
+MIT — see [LICENSE](LICENSE). Same license and author as the original ThongSSH project. Use it, fork it, ship it internally, whatever; no warranty, no strings attached — barely any strings at all, really.
