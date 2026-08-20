@@ -87,13 +87,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         header_bar = Adw.HeaderBar()
         header_bar.set_show_end_title_buttons(True) # Shows min/max/close
 
-        # macOS + RTL (Hebrew/Arabic) header bar bug: see i18n.py's
-        # apply_language_direction for why this can't be fixed here on the
-        # header bar itself (verified empirically — no per-widget or even
-        # per-window direction override changes AdwHeaderBar's native-
-        # controls placement on macOS; it reads the process-wide default
-        # direction directly, so there is no safe app-level workaround).
-
         title_widget = Adw.WindowTitle(title="ThongSSH", subtitle=__version__)
         header_bar.set_title_widget(title_widget)
 
