@@ -3,7 +3,7 @@
 # Copyright (c) 2025-2026 lknsfos
 
 """
-Entry point for running the ThongSSH application.
+Entry point for running the MicroThongSSH application.
 This script ensures the app is launched as a module so relative imports
 inside the 'thongssh_gtk' package resolve correctly.
 """

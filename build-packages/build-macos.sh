@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Script to fully build ThongSSH for macOS into a .dmg package.
+# Script to fully build MicroThongSSH for macOS into a .dmg package.
 #
 # Two modes, auto-detected:
 #   - Standalone (this script lying around on its own, outside a checkout):
@@ -30,10 +30,10 @@
 
 set -e # Abort on any error
 
-echo "🚀 Starting ThongSSH build for macOS..."
+echo "🚀 Starting MicroThongSSH build for macOS..."
 
 # --- Configuration ---
-APP_NAME="ThongSSH"
+APP_NAME="MicroThongSSH"
 ORIGINAL_PWD=$(pwd)
 
 # --- Standalone vs in-repo detection (mirrors build-deb-rpm.sh) ---
@@ -220,7 +220,7 @@ def get_version():
         return match.group(1)
     raise RuntimeError("Could not find the __version__ string in constants.py")
 
-APP_NAME = "ThongSSH"
+APP_NAME = "MicroThongSSH"
 APP_SCRIPT = "mac_launcher.py"
 VERSION = get_version()
 
@@ -280,7 +280,7 @@ setup(
 EOF
 
 # 5. Build the .app
-echo "🛠️ Building ThongSSH.app with py2app..."
+echo "🛠️ Building MicroThongSSH.app with py2app..."
 $ARCH_PREFIX python setup.py py2app
 
 # 6. Package into a .dmg

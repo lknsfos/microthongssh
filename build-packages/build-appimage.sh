@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# build-appimage.sh — build a self-contained .AppImage for ThongSSH that
+# build-appimage.sh — build a self-contained .AppImage for MicroThongSSH that
 # bundles GLib 2.76.6 + GTK4 4.12.5 + libadwaita 1.4.3 + VTE 0.72.2 (gtk4)
 # — plus every transitive shared library any of those actually needs — all
 # compiled/resolved *inside* an Ubuntu 22.04 container. The whole point is
@@ -412,7 +412,7 @@ echo "$ICON_SIZES" > "$ASSETS_DIR/icon-sizes.txt"
 
 cat > "$ASSETS_DIR/app.desktop" <<EOF
 [Desktop Entry]
-Name=ThongSSH
+Name=MicroThongSSH
 GenericName=SSH Connection Manager
 Comment=Minimalist SSH/Telnet/SFTP client
 Exec=$APP
@@ -614,8 +614,8 @@ else
 fi
 
 echo "==> Packaging the AppImage"
-APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 appimagetool "$APPDIR" "/output/ThongSSH-$VERSION-x86_64.AppImage"
-echo "==> Done: /output/ThongSSH-$VERSION-x86_64.AppImage"
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 appimagetool "$APPDIR" "/output/MicroThongSSH-$VERSION-x86_64.AppImage"
+echo "==> Done: /output/MicroThongSSH-$VERSION-x86_64.AppImage"
 STAGE_B_EOF
 
 docker run --rm \
@@ -627,7 +627,7 @@ docker run --rm \
     "$IMAGE_TAG" sh /stage_b.sh
 
 echo
-echo "==> Built: $OUTDIR/ThongSSH-$VERSION-x86_64.AppImage"
+echo "==> Built: $OUTDIR/MicroThongSSH-$VERSION-x86_64.AppImage"
 echo "==> Test it on a real (or containerized) Ubuntu 22.04 box before trusting it —"
 echo "    everything compiled/resolved happened inside the ubuntu:22.04 build"
 echo "    container, but the final smoke test still needs to happen on 22.04 itself."

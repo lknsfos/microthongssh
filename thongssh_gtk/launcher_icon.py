@@ -23,7 +23,7 @@ _ICON_LINE_RE = re.compile(r"^Icon=.*$", re.MULTILINE)
 # checkout's own install-desktop-entry.sh launcher sitting at that exact
 # same path, which isn't an override of anything and got deleted by
 # mistake before this marker existed.
-_OVERRIDE_MARKER = "X-ThongSSH-Launcher-Icon-Override=true"
+_OVERRIDE_MARKER = "X-MicroThongSSH-Launcher-Icon-Override=true"
 
 
 def _find_system_desktop_file():

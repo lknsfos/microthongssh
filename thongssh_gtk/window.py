@@ -87,7 +87,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         header_bar = Adw.HeaderBar()
         header_bar.set_show_end_title_buttons(True) # Shows min/max/close
 
-        title_widget = Adw.WindowTitle(title="ThongSSH", subtitle=__version__)
+        title_widget = Adw.WindowTitle(title="MicroThongSSH", subtitle=__version__)
         header_bar.set_title_widget(title_widget)
 
         self.setup_global_menu(header_bar)
@@ -1918,10 +1918,10 @@ class ThongSSHWindow(Adw.ApplicationWindow):
     def on_menu_about(self, action, param):
         """Shows the 'About' window."""
         dialog = Adw.AboutWindow(transient_for=self)
-        dialog.set_application_name("ThongSSH")
+        dialog.set_application_name("MicroThongSSH")
         dialog.set_version(__version__)
         dialog.set_license_type(Gtk.License.MIT_X11)
-        dialog.set_comments(_("SSH client with a tree-like host structure"))
+        dialog.set_comments(_("Minimal SSH/Telnet/SFTP client with a tree-like host structure"))
         current_year = datetime.datetime.now().year
         year_range = "2025" if current_year <= 2025 else f"2025–{current_year}"
         dialog.set_copyright(f"© {year_range} Mikhael Karpov")

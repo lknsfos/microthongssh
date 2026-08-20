@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# build-deb-rpm.sh — build .deb and .rpm packages for ThongSSH.
+# build-deb-rpm.sh — build .deb and .rpm packages for MicroThongSSH.
 #
 # Fully self-contained: can be run from inside a checkout of the repo, OR
 # standalone from anywhere — in that case it clones the repo itself.
@@ -157,7 +157,7 @@ EOF
     # proper one instead).
     cat > "$ROOT/usr/share/applications/$APP_ID.desktop" <<EOF
 [Desktop Entry]
-Name=ThongSSH
+Name=MicroThongSSH
 GenericName=SSH Connection Manager
 Comment=Minimalist SSH/Telnet/SFTP client
 Exec=$APP
@@ -202,9 +202,9 @@ Recommends: gnome-keyring, sshpass, telnet
 Maintainer: lknsfos <lknsfos@users.noreply.github.com>
 Homepage: https://github.com/lknsfos/thongssh
 Description: Minimalist SSH/Telnet/SFTP client (GTK4)
- ThongSSH is a lightweight SSH, Telnet and SFTP client built with
- GTK4/Libadwaita and VTE. Features include a host tree, tabbed and
- split-view terminals, batch commands, an SFTP browser and native
+ MicroThongSSH is a minimal fork of ThongSSH, a lightweight SSH, Telnet
+ and SFTP client built with GTK4/Libadwaita and VTE. Features include a
+ host tree, tabbed terminals, batch commands, an SFTP browser and native
  password vault integration via the keyring library.
  .
  Pre-alpha / experimental software.
@@ -278,9 +278,9 @@ Recommends:     sshpass
 Recommends:     telnet
 
 %description
-ThongSSH is a lightweight SSH, Telnet and SFTP client built with
-GTK4/Libadwaita and VTE. Features include a host tree, tabbed and
-split-view terminals, batch commands, an SFTP browser and native
+MicroThongSSH is a minimal fork of ThongSSH, a lightweight SSH, Telnet
+and SFTP client built with GTK4/Libadwaita and VTE. Features include a
+host tree, tabbed terminals, batch commands, an SFTP browser and native
 password vault integration via the keyring library.
 
 Pre-alpha / experimental software.
@@ -306,7 +306,7 @@ chmod 0755 %{buildroot}%{_bindir}/%{name}
 install -d %{buildroot}%{_datadir}/applications
 cat > %{buildroot}%{_datadir}/applications/%{app_id}.desktop <<EOF
 [Desktop Entry]
-Name=ThongSSH
+Name=MicroThongSSH
 GenericName=SSH Connection Manager
 Comment=Minimalist SSH/Telnet/SFTP client
 Exec=%{name}
