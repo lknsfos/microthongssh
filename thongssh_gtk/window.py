@@ -21,7 +21,7 @@ import subprocess
 
 from gi.repository import Gtk, Adw, Gdk, GLib, Vte, Pango, Gio, GObject
 
-from .constants import APP_ID, COL_NAME, COL_TYPE, COL_ICON, COL_DATA, WATERMARK_POSITIONS, resource_path, __version__
+from .constants import APP_ID, COL_NAME, COL_TYPE, COL_ICON, COL_DATA, resource_path, __version__
 from .dialogs import InputDialog, HostDialog, GroupDialog, BatchCommandDialog, QuickyDialog # Removed SettingsDialog
 from .send_file import SendFileDialog, guess_remote_cwd
 from .config import load_and_migrate_config, save_config, CONFIG_DIR
@@ -31,7 +31,6 @@ from .launcher_icon import apply_launcher_icon
 from .keyring import KeyringManager
 from .sftp_widget import SftpWidget
 from .colors import get_scheme_colors
-from .widgets import PositionGrid, set_split_button_active_style
 
 from .i18n import _
 
@@ -46,20 +45,6 @@ WINDOW_STATE_FILE = CONFIG_DIR / "window_state.json"
 # pcre2.h and are part of PCRE2's stable ABI.
 _PCRE2_CASELESS = 0x00000008
 _PCRE2_MULTILINE = 0x00000400
-
-# WATERMARK_POSITIONS (constants.py) ids -> (halign, valign) for the
-# terminal watermark overlay — every id there must have an entry here.
-_WATERMARK_ALIGN = {
-    "top-left": (Gtk.Align.START, Gtk.Align.START),
-    "top-center": (Gtk.Align.CENTER, Gtk.Align.START),
-    "top-right": (Gtk.Align.END, Gtk.Align.START),
-    "center-left": (Gtk.Align.START, Gtk.Align.CENTER),
-    "center": (Gtk.Align.CENTER, Gtk.Align.CENTER),
-    "center-right": (Gtk.Align.END, Gtk.Align.CENTER),
-    "bottom-left": (Gtk.Align.START, Gtk.Align.END),
-    "bottom-center": (Gtk.Align.CENTER, Gtk.Align.END),
-    "bottom-right": (Gtk.Align.END, Gtk.Align.END),
-}
 
 # --- Main Window ---
 class ThongSSHWindow(Adw.ApplicationWindow):
@@ -131,39 +116,8 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         header_bar.pack_start(self.batch_command_button)
 
         # Grouped with Batch Command, not the split-view buttons below —
-        # all three (send a command, watermark, Quickies) act on/around the
-        # terminal's content, whereas split-view is purely about layout.
-        # Plain Adw.SplitButton — same widget the sync button uses, so the
-        # two look visually consistent (AdwSplitButton is a *final*
-        # GObject type, confirmed unsubclassable, hence no toggle-style
-        # get_active()/set_active() of its own — see
-        # widgets.set_split_button_active_style for how "on" is shown, and
-        # on_watermark_toggle_clicked for where the actual on/off state
-        # lives instead: interface.watermark_enabled). The arrow segment
-        # opens a popover with the same 3x3 position grid Settings uses,
-        # so the position can be changed without a trip through the full
-        # Settings dialog.
-        self.watermark_toggle_button = Adw.SplitButton()
-        self.watermark_toggle_button.set_icon_name("insert-image-symbolic")
-        self.watermark_toggle_button.set_tooltip_text(_("Toggle terminal watermark"))
-        self.watermark_toggle_button.connect("clicked", self.on_watermark_toggle_clicked)
-
-        self.watermark_position_grid = PositionGrid(self.settings_manager.get("interface.watermark_position"))
-        self.watermark_position_grid.connect_changed(self._on_watermark_position_changed)
-        watermark_position_popover = Gtk.Popover()
-        watermark_position_popover.set_child(self.watermark_position_grid)
-        self.watermark_toggle_button.set_popover(watermark_position_popover)
-
-        # After pack_start, not before — a Gtk.StateFlags set on a widget
-        # that isn't parented/realized yet doesn't survive the realize
-        # that follows (confirmed live: True right after set_state_flags,
-        # False again once actually packed+presented), unlike a real
-        # widget property (e.g. a Gtk.ToggleButton's own "active").
-        header_bar.pack_start(self.watermark_toggle_button)
-        set_split_button_active_style(
-            self.watermark_toggle_button, self.settings_manager.get("interface.watermark_enabled")
-        )
-
+        # both act on/around the terminal's content, whereas split-view is
+        # purely about layout.
         self.quickies_toggle_button = Gtk.ToggleButton(icon_name="media-seek-forward-symbolic")
         self.quickies_toggle_button.set_tooltip_text(_("Toggle Quickies panel"))
         self.quickies_toggle_button.set_active(self.settings_manager.get("quickies.enabled"))
@@ -569,20 +523,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
                subtle hint of which pane is active, not a hard outline. */
             box-shadow: inset 0 0 0 1px alpha(@accent_color, 0.35);
         }
-        /* Watermark header-bar button's "on" look (set_split_button_active_
-           style, widgets.py) — same subtle shade Adwaita itself uses for a
-           checked flat button/split-button (its own stylesheet has this as
-           color-mix(in srgb, currentColor 7%, transparent); alpha() here
-           instead — functionally the same at this low a percentage, but
-           understood by older GTK4 too, e.g. the AppImage's bundled 4.10.5,
-           which the newer color-mix() syntax isn't). Deliberately NOT the
-           accent-colored "suggested-action" class — this app's other
-           toggle-style header buttons (Gtk.ToggleButton, whose real
-           :checked state gets this shading for free) don't stand out with
-           a bright color either, just this. */
-        .watermark-toggle-active {
-            background: alpha(currentColor, 0.07);
-        }
         /* Compact tab headers — the theme's own default notebook-tab
            padding plus a full-size flat button for the close "x" adds up
            to a lot of dead space per tab, most visible once there are
@@ -611,21 +551,12 @@ class ThongSSHWindow(Adw.ApplicationWindow):
            edge (thongssh-panel-divider-top/-bottom, applied in
            _build_left_panel_root to whichever box ends up on which side),
            with the handle's own natural thickness between them as the
-           gap. alpha() (not color-mix()) for the same older-GTK4
-           compatibility reason as .watermark-toggle-active above. */
+           gap. */
         .thongssh-panel-divider-top {
             border-bottom: 1px solid alpha(currentColor, 0.25);
         }
         .thongssh-panel-divider-bottom {
             border-top: 1px solid alpha(currentColor, 0.25);
-        }
-        .terminal-watermark {
-            /* Color/size/opacity are set per-label from Settings (they're
-               dynamic values, not fixed classes) — this just keeps the text
-               from picking up any background/border a plain label might
-               otherwise inherit. */
-            font-weight: 600;
-            background: none;
         }
         /* Quickies' Edit/Delete buttons — "flat" alone still keeps the
            theme's normal button min-size (taller than a plain text line);
@@ -835,10 +766,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         # ✨ Add a small margin to prevent accidentally grabbing a paned handle
         notebook.set_margin_start(6)
         notebook.connect("notify::page", self.update_menu_sensitivity)
-        # Switching tabs within a pane can change which terminal is "the
-        # active terminal" for watermark scope="active", independently of
-        # _set_active_pane (which only tracks the active *pane*).
-        notebook.connect("notify::page", lambda nb, p: self.apply_watermark_settings_to_all())
 
         # Cross-pane tab movement is a fully custom drag: a Gtk.DragSource on
         # each tab label (added in _create_tab_label) hands off a plain
@@ -1017,11 +944,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         self.active_pane = notebook
         notebook.add_css_class("thongssh-active-pane")
         self._sync_find_target_terminal()
-        # Guarded: this fires once during __init__ (line ~381) before the
-        # watermark toggle button exists yet, and open_sessions is always
-        # empty at that point anyway.
-        if hasattr(self, "watermark_toggle_button"):
-            self.apply_watermark_settings_to_all()
 
     def _get_active_notebook(self):
         """The pane new tabs should open into / menu actions should target."""
@@ -1221,7 +1143,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         self._apply_pane_layout()
         self._update_split_buttons_ui()
         self.update_menu_sensitivity()
-        self.apply_watermark_settings_to_all()  # split_mode changed — re-check "shrink in splits"
 
     def on_toggle_sidebar(self, button):
         """Collapses or expands the left sidebar."""
@@ -2882,8 +2803,7 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         return None
 
     def _start_local_cwd_tracking(self, page_widget):
-        """Keeps a local-terminal tab's title (and, if the watermark
-        template references $name, its watermark too — see _tick_local_cwd)
+        """Keeps a local-terminal tab's title
         live-updated to its shell's actual current directory ("local: ~",
         "local: .config", ...) by polling the shell process's cwd once a
         second (see _get_process_cwd). Local-protocol tabs only: an
@@ -2928,12 +2848,11 @@ class ThongSSHWindow(Adw.ApplicationWindow):
             tab_label = tab_info.get("tab_label")
             if tab_label is not None:
                 tab_label.set_text(new_name)
-            # Keep config["name"] in sync too — it's what $name in the
-            # watermark template (and any Quicky/command template) actually
-            # reads, and it was otherwise frozen at whatever directory the
-            # tab started in, never reflecting a `cd` afterwards.
+            # Keep config["name"] in sync too — it's what $name in a
+            # Quicky/command template actually reads, and it was otherwise
+            # frozen at whatever directory the tab started in, never
+            # reflecting a `cd` afterwards.
             tab_info["config"]["name"] = new_name
-            self._update_watermark_for_tab(page_widget)
         return True
 
     def _stop_local_cwd_tracking(self, page_widget):
@@ -3327,14 +3246,12 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         return None
 
     def _find_tab_widget_for(self, widget):
-        """Walks up from any descendant widget (a Vte.Terminal, its
-        watermark label, anything living inside a tab's own content) to
-        the actual tab_data/open_sessions key — the tab's root widget —
-        without hardcoding how many wrapper layers sit in between. More
-        robust than a fixed-depth get_parent()/typed get_ancestor() call,
-        which breaks again the next time that wrapping changes (as
-        get_parent() already did once, when the watermark's Gtk.Overlay
-        was added between the terminal and its tab root)."""
+        """Walks up from any descendant widget (a Vte.Terminal, anything
+        living inside a tab's own content) to the actual tab_data/
+        open_sessions key — the tab's root widget — without hardcoding how
+        many wrapper layers sit in between. More robust than a fixed-depth
+        get_parent()/typed get_ancestor() call, which breaks again the next
+        time that wrapping changes."""
         node = widget
         while node is not None:
             if node in self.tab_data:
@@ -3515,21 +3432,10 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         for terminal, _pid in self.open_sessions.values():
             self._apply_color_scheme_to_terminal(terminal, scheme_key)
 
-    def on_watermark_toggle_clicked(self, button):
-        # "clicked", not "toggled" — button is a plain Adw.SplitButton
-        # (momentary click, no on/off state of its own; see its creation
-        # comment) — the flip happens here, against the actual state
-        # (interface.watermark_enabled), not read off the button.
-        new_state = not self.settings_manager.get("interface.watermark_enabled")
-        self.settings_manager.set("interface.watermark_enabled", new_state)
-        self.settings_manager.save()
-        set_split_button_active_style(button, new_state)
-        self.apply_watermark_settings_to_all()
-
     def _render_template_text(self, template, host_config):
         """Same $name/$host/$user substitution as _prepare_command, minus
-        its shlex.quote — used for plain text (watermark labels, inserted
-        Quickies), never a shell command line."""
+        its shlex.quote — used for plain text (inserted Quickies), never a
+        shell command line."""
         if not template:
             return ""
         host_str = host_config.get("host") or ""  # see _prepare_command's comment — "host" can be present-but-null
@@ -3537,110 +3443,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
         for placeholder, value in {"$name": host_config.get("name", "") or "", "$host": host, "$user": user}.items():
             template = template.replace(placeholder, value)
         return template
-
-    def _update_watermark_for_tab(self, scrolled_term):
-        """Refreshes one terminal tab's watermark label — text, position,
-        styling, and visibility — from current settings."""
-        tab_info = self.tab_data.get(scrolled_term)
-        if not tab_info or tab_info.get("type") != "terminal":
-            return
-        label = tab_info.get("watermark_label")
-        if label is None:
-            return
-
-        if not self.settings_manager.get("interface.watermark_enabled"):
-            label.set_visible(False)
-            return
-
-        if self.settings_manager.get("interface.watermark_scope") == "active" \
-                and scrolled_term is not self.get_active_terminal_widget():
-            label.set_visible(False)
-            return
-
-        text = self._render_template_text(
-            self.settings_manager.get("interface.watermark_text"), tab_info["config"]
-        )
-        if not text:
-            label.set_visible(False)
-            return
-
-        halign, valign = _WATERMARK_ALIGN.get(
-            self.settings_manager.get("interface.watermark_position"), (Gtk.Align.CENTER, Gtk.Align.CENTER)
-        )
-        label.set_halign(halign)
-        label.set_valign(valign)
-        label.set_margin_start(12)
-        label.set_margin_end(12)
-        label.set_margin_top(12)
-        label.set_margin_bottom(12)
-
-        font_size = self.settings_manager.get("interface.watermark_font_size")
-        shrink_percent = self.settings_manager.get("interface.watermark_shrink_percent") or 100
-        if shrink_percent < 100 and self.split_mode is not None:
-            font_size = max(1, int(font_size * shrink_percent / 100))
-
-        color, opacity = self._resolve_watermark_color_and_opacity(text)
-
-        rgba = Gdk.RGBA()
-        rgba.parse(color)
-        attrs = Pango.AttrList()
-        attrs.insert(Pango.attr_size_new(font_size * Pango.SCALE))
-        font_family = self.settings_manager.get("interface.watermark_font_family")
-        if font_family:
-            attrs.insert(Pango.attr_family_new(font_family))
-        attrs.insert(Pango.attr_foreground_new(
-            int(rgba.red * 65535), int(rgba.green * 65535), int(rgba.blue * 65535)
-        ))
-        label.set_attributes(attrs)
-        label.set_text(text)
-        label.set_opacity(opacity / 100)
-        label.set_visible(True)
-
-    def _resolve_watermark_color_and_opacity(self, text):
-        """Adaptive watermarks: interface.watermark_rules is an ORDERED
-        list of {"pattern", "color", "opacity"} — the first (topmost) rule
-        whose regex matches the rendered watermark text wins, overriding
-        the global watermark_color/watermark_opacity. E.g. a rule matching
-        "root" ranked above one matching "arbe" means "root@arbe-svc053"
-        (which matches both) still comes out red, not blue — priority is
-        purely list order, not specificity. No match (or no rules at all)
-        falls back to the plain global settings, same as before this
-        feature existed. Malformed regex in a rule is skipped silently
-        rather than breaking every watermark in the app."""
-        for rule in self.settings_manager.get("interface.watermark_rules") or []:
-            pattern = rule.get("pattern")
-            if not pattern:
-                continue
-            try:
-                if re.search(pattern, text):
-                    return rule.get("color") or self.settings_manager.get("interface.watermark_color"), \
-                        rule.get("opacity") or self.settings_manager.get("interface.watermark_opacity")
-            except re.error:
-                continue
-        return self.settings_manager.get("interface.watermark_color"), self.settings_manager.get("interface.watermark_opacity")
-
-    def apply_watermark_settings_to_all(self):
-        """Mirrors apply_terminal_color_scheme_to_all above — re-applies
-        watermark settings to every open tab immediately, whether it's the
-        toggle button, a Settings change, or the active pane/tab/split
-        layout changing which tab(s) should show one."""
-        # Keeps the header-bar popover's own grid in sync with whatever
-        # last changed the setting — Settings' on_apply, in particular,
-        # would otherwise leave it showing a stale position until the app
-        # restarted. A no-op (no signal refires) when it's already
-        # showing the current position, e.g. when this call was itself
-        # triggered by that same grid via _on_watermark_position_changed.
-        self.watermark_position_grid.set_selected(self.settings_manager.get("interface.watermark_position"))
-        for scrolled_term in list(self.open_sessions.keys()):
-            self._update_watermark_for_tab(scrolled_term)
-
-    def _on_watermark_position_changed(self, position_id):
-        """PositionGrid.connect_changed callback for the header-bar
-        popover's own grid (see its creation, next to watermark_toggle_
-        button)."""
-        self.settings_manager.set("interface.watermark_position", position_id)
-        self.settings_manager.save()
-        self.apply_watermark_settings_to_all()
 
     def _continue_session(self, config, username_from_prompt, existing_terminal_widget=None):
         """Second part of the logic, called AFTER getting the username."""
@@ -3852,49 +3654,36 @@ class ThongSSHWindow(Adw.ApplicationWindow):
                 # keyboard-driven scrolling (Shift+PageUp, etc.) kept working.
                 scrolled_term.set_child(terminal)
 
-                # The watermark label sits in its own Gtk.Overlay *above* the
-                # ScrolledWindow — not inside it — so it stays fixed in the
-                # viewport instead of scrolling away with the terminal's own
-                # content. can_target(False) makes it click-through: pointer
-                # events fall straight through to the terminal underneath.
-                watermark_label = Gtk.Label()
-                watermark_label.set_can_target(False)
-                watermark_label.add_css_class("terminal-watermark")
-                term_overlay = Gtk.Overlay()
-                term_overlay.set_child(scrolled_term)
-                term_overlay.add_overlay(watermark_label)
-
                 tab_label_box, close_btn, tab_label = self._create_tab_label("utilities-terminal-symbolic", config['name'])
 
-                # term_overlay (not scrolled_term) is the actual tab/page
-                # widget from here on — the one keyed in open_sessions/
-                # tab_data and handed to the notebook.
+                # scrolled_term is the actual tab/page widget from here on —
+                # the one keyed in open_sessions/tab_data and handed to the
+                # notebook.
                 target_notebook = self._get_active_notebook()
-                page_num = target_notebook.append_page(term_overlay, tab_label_box)
-                self._mark_tab_draggable(target_notebook, term_overlay)
+                page_num = target_notebook.append_page(scrolled_term, tab_label_box)
+                self._mark_tab_draggable(target_notebook, scrolled_term)
                 target_notebook.set_current_page(page_num)
                 terminal.grab_focus()
 
                 resolved_config = dict(config)
                 resolved_config['host'] = resolved_host_str
 
-                self.open_sessions[term_overlay] = (terminal, pid)
-                self.tab_data[term_overlay] = {
+                self.open_sessions[scrolled_term] = (terminal, pid)
+                self.tab_data[scrolled_term] = {
                     "type": "terminal", "config": resolved_config, "log_path": None,
-                    "watermark_label": watermark_label, "tab_label": tab_label,
+                    "tab_label": tab_label,
                     "disconnected": False,
                 }
-                close_btn.connect("clicked", self.on_tab_close_button_clicked, term_overlay, pid)
-                terminal.connect("child-exited", self.on_ssh_process_exited, term_overlay)
+                close_btn.connect("clicked", self.on_tab_close_button_clicked, scrolled_term, pid)
+                terminal.connect("child-exited", self.on_ssh_process_exited, scrolled_term)
                 # Per-host "save_log" (set on the host's own edit page) wins
                 # when present; terminal.auto_save_log covers everything
                 # else — including the "local" entry and "+"-button tabs,
                 # which have no per-host page of their own to carry it.
                 if config.get("save_log", False) or self.settings_manager.get("terminal.auto_save_log"):
-                    self._start_session_logging(term_overlay)
+                    self._start_session_logging(scrolled_term)
                 if protocol == "local":
-                    self._start_local_cwd_tracking(term_overlay)
-                self.apply_watermark_settings_to_all()
+                    self._start_local_cwd_tracking(scrolled_term)
             else: # This is a reconnect, just update the PID
                 self.open_sessions[existing_terminal_widget] = (terminal, pid)
                 self._stop_session_logging(existing_terminal_widget)
@@ -3915,7 +3704,6 @@ class ThongSSHWindow(Adw.ApplicationWindow):
                 if protocol == "local":
                     self._start_local_cwd_tracking(existing_terminal_widget)
                 terminal.grab_focus()
-                self.apply_watermark_settings_to_all()
 
         except Exception as e:
             logging.critical(f"Critical error spawning VTE: {e}")

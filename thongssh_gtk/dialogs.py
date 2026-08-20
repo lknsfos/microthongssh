@@ -12,7 +12,7 @@ import re
 import datetime
 
 from .constants import COL_NAME, COL_TYPE
-from .widgets import PositionGrid, set_split_button_active_style, ShortcutPicker
+from .widgets import ShortcutPicker
 from .colors import COLOR_SCHEMES, DEFAULT_FALLBACK_COLORS, get_scheme_colors, save_custom_color_scheme
 from .settings import DEFAULT_SETTINGS
 from .launcher_icon import apply_launcher_icon
@@ -1044,236 +1044,6 @@ class SettingsDialog(Adw.Window):
         self.log_dir_row.add_suffix(log_dir_button)
         group_logging.add(self.log_dir_row)
 
-        # --- Watermark (the header-bar button next to the split buttons is
-        # the same live on/off switch as the row below — either one flips
-        # interface.watermark_enabled, so they never fall out of sync) ---
-        group_watermark = Adw.PreferencesGroup(title=_("Watermark"))
-        page_terminal.add(group_watermark)
-
-        self.watermark_enabled_row = Adw.SwitchRow(
-            title=_("Enabled on start"),
-            subtitle=_("Whether the watermark is on when the app launches — same switch as the header-bar button")
-        )
-        self.watermark_enabled_row.set_active(self.settings_manager.get("interface.watermark_enabled"))
-        group_watermark.add(self.watermark_enabled_row)
-
-        self.watermark_text_row = Adw.EntryRow(title=_("Text"))
-        self.watermark_text_row.set_text(self.settings_manager.get("interface.watermark_text"))
-        watermark_text_note = Gtk.Label(
-            label=_("Available variables: $name, $host, $user"),
-            xalign=0, wrap=True, css_classes=["dim-label", "caption"]
-        )
-        group_watermark.add(self.watermark_text_row)
-        group_watermark.add(watermark_text_note)
-
-        # Same 3x3 anchor-point grid as the header-bar watermark button's
-        # own quick-picker popover (see window.py) — one shared widget
-        # (widgets.PositionGrid) so the two never show/save anything
-        # different from each other.
-        self.watermark_position_grid = PositionGrid(self.settings_manager.get("interface.watermark_position"))
-        self.watermark_position_row = Adw.ActionRow(title=_("Position"))
-        self.watermark_position_row.add_suffix(self.watermark_position_grid)
-        group_watermark.add(self.watermark_position_row)
-
-        self.watermark_font_size_row = Adw.SpinRow(
-            title=_("Font Size"),
-            adjustment=Gtk.Adjustment(lower=6, upper=96, step_increment=1)
-        )
-        self.watermark_font_size_row.set_value(self.settings_manager.get("interface.watermark_font_size"))
-        group_watermark.add(self.watermark_font_size_row)
-
-        # Family only (Gtk.FontLevel.FAMILY) — size is the SpinRow above,
-        # weight/style would just get overridden by the plain Pango
-        # attributes _update_watermark_for_tab already sets.
-        watermark_font_family_row = Adw.ActionRow(title=_("Font"))
-        self.watermark_font_family_button = Gtk.FontDialogButton(dialog=Gtk.FontDialog())
-        self.watermark_font_family_button.set_level(Gtk.FontLevel.FAMILY)
-        self.watermark_font_family_button.set_valign(Gtk.Align.CENTER)
-        self.watermark_font_family_button.set_font_desc(
-            Pango.FontDescription.from_string(self.settings_manager.get("interface.watermark_font_family"))
-        )
-        watermark_font_family_row.add_suffix(self.watermark_font_family_button)
-        watermark_font_family_row.set_activatable_widget(self.watermark_font_family_button)
-        group_watermark.add(watermark_font_family_row)
-
-        watermark_color_row = Adw.ActionRow(title=_("Color"))
-        self.watermark_color_button = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog())
-        watermark_color_rgba = Gdk.RGBA()
-        watermark_color_rgba.parse(self.settings_manager.get("interface.watermark_color"))
-        self.watermark_color_button.set_rgba(watermark_color_rgba)
-        watermark_color_row.add_suffix(self.watermark_color_button)
-        watermark_color_row.set_activatable_widget(self.watermark_color_button)
-        group_watermark.add(watermark_color_row)
-
-        self.watermark_opacity_row = Adw.SpinRow(
-            title=_("Opacity (%)"),
-            adjustment=Gtk.Adjustment(lower=1, upper=100, step_increment=1)
-        )
-        self.watermark_opacity_row.set_value(self.settings_manager.get("interface.watermark_opacity"))
-        group_watermark.add(self.watermark_opacity_row)
-
-        watermark_scope_model = Gtk.StringList.new([_("Active terminal only"), _("All panes")])
-        self.watermark_scope_row = Adw.ComboRow(title=_("Show on"), model=watermark_scope_model)
-        watermark_scope_map = {"active": 0, "all": 1}
-        self.watermark_scope_row.set_selected(
-            watermark_scope_map.get(self.settings_manager.get("interface.watermark_scope"), 0)
-        )
-        group_watermark.add(self.watermark_scope_row)
-
-        # 100 ("Off") first, then 90..10 — index into this list IS the
-        # percentage to multiply the base font size by while any split
-        # layout is active; 100 means "don't shrink at all".
-        self._watermark_shrink_percents = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10]
-        watermark_shrink_model = Gtk.StringList.new(
-            [_("Off")] + [f"{p}%" for p in self._watermark_shrink_percents[1:]]
-        )
-        self.watermark_shrink_row = Adw.ComboRow(
-            title=_("Shrink in split view"),
-            subtitle=_("Scale the size down to this percent while any split layout is active"),
-            model=watermark_shrink_model,
-        )
-        try:
-            shrink_index = self._watermark_shrink_percents.index(
-                self.settings_manager.get("interface.watermark_shrink_percent")
-            )
-        except ValueError:
-            shrink_index = 0
-        self.watermark_shrink_row.set_selected(shrink_index)
-        group_watermark.add(self.watermark_shrink_row)
-
-        # --- Adaptive Watermarks: regex rules that override the plain
-        # color/opacity above when the rendered watermark text matches —
-        # e.g. red whenever it contains "root". Ordered list, topmost
-        # match wins (see _resolve_watermark_color_and_opacity in
-        # window.py) — "root@arbe-svc053" matches both a "root" rule and
-        # an "arbe" rule, but stays red if "root" is listed first. No
-        # native GTK "reorder a PreferencesGroup row" primitive exists, so
-        # moving a rule up/down just removes+re-adds every row in the new
-        # order (_rebuild_watermark_rules_group) rather than fighting for one.
-        group_watermark_rules = Adw.PreferencesGroup(
-            title=_("Adaptive Watermarks"),
-            description=_("Override the color/opacity above when the watermark text matches a pattern. "
-                           "The topmost matching rule wins — put more specific patterns above more general ones."),
-        )
-        page_terminal.add(group_watermark_rules)
-
-        self._watermark_rule_rows = []  # [{"row_widget", "pattern_row", "color_button", "opacity_spin"}, ...]
-        self._watermark_add_rule_row = None
-
-        def _validate_watermark_pattern(entry_row):
-            try:
-                re.compile(entry_row.get_text())
-                entry_row.remove_css_class("error")
-            except re.error:
-                entry_row.add_css_class("error")
-
-        def _rebuild_watermark_rules_group():
-            for state in self._watermark_rule_rows:
-                group_watermark_rules.remove(state["row_widget"])
-            if self._watermark_add_rule_row is not None:
-                group_watermark_rules.remove(self._watermark_add_rule_row)
-            for state in self._watermark_rule_rows:
-                group_watermark_rules.add(state["row_widget"])
-            if self._watermark_add_rule_row is not None:
-                group_watermark_rules.add(self._watermark_add_rule_row)
-
-        def _clear_watermark_rule_rows():
-            for state in list(self._watermark_rule_rows):
-                group_watermark_rules.remove(state["row_widget"])
-            self._watermark_rule_rows.clear()
-
-        def _move_watermark_rule(state, delta):
-            idx = self._watermark_rule_rows.index(state)
-            new_idx = idx + delta
-            if not (0 <= new_idx < len(self._watermark_rule_rows)):
-                return
-            rows = self._watermark_rule_rows
-            rows[idx], rows[new_idx] = rows[new_idx], rows[idx]
-            _rebuild_watermark_rules_group()
-
-        def add_watermark_rule_row(existing=None):
-            row = Adw.EntryRow(title=_("Pattern (regex)"))
-            row.set_text((existing or {}).get("pattern", ""))
-            row.connect("notify::text", lambda r, _p: _validate_watermark_pattern(r))
-
-            color_button = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog())
-            color_button.set_valign(Gtk.Align.CENTER)
-            color_button.set_tooltip_text(_("Color"))
-            color_rgba = Gdk.RGBA()
-            color_rgba.parse((existing or {}).get("color") or "#ff0000")
-            color_button.set_rgba(color_rgba)
-            row.add_suffix(color_button)
-
-            opacity_spin = Gtk.SpinButton(
-                adjustment=Gtk.Adjustment(value=(existing or {}).get("opacity", 15), lower=1, upper=100, step_increment=1)
-            )
-            opacity_spin.set_valign(Gtk.Align.CENTER)
-            opacity_spin.set_tooltip_text(_("Opacity (%)"))
-            row.add_suffix(opacity_spin)
-
-            up_button = Gtk.Button(icon_name="go-up-symbolic")
-            up_button.add_css_class("flat")
-            up_button.set_valign(Gtk.Align.CENTER)
-            up_button.set_tooltip_text(_("Move up (higher priority)"))
-            row.add_suffix(up_button)
-
-            down_button = Gtk.Button(icon_name="go-down-symbolic")
-            down_button.add_css_class("flat")
-            down_button.set_valign(Gtk.Align.CENTER)
-            down_button.set_tooltip_text(_("Move down (lower priority)"))
-            row.add_suffix(down_button)
-
-            remove_button = Gtk.Button(icon_name="user-trash-symbolic")
-            remove_button.add_css_class("flat")
-            remove_button.set_valign(Gtk.Align.CENTER)
-            remove_button.set_tooltip_text(_("Remove"))
-            row.add_suffix(remove_button)
-
-            row_state = {"row_widget": row, "pattern_row": row, "color_button": color_button, "opacity_spin": opacity_spin}
-            up_button.connect("clicked", lambda _b: _move_watermark_rule(row_state, -1))
-            down_button.connect("clicked", lambda _b: _move_watermark_rule(row_state, 1))
-
-            def on_remove(_btn, state=row_state):
-                group_watermark_rules.remove(state["row_widget"])
-                self._watermark_rule_rows.remove(state)
-            remove_button.connect("clicked", on_remove)
-
-            self._watermark_rule_rows.append(row_state)
-            group_watermark_rules.add(row)
-            if self._watermark_add_rule_row is not None:
-                group_watermark_rules.remove(self._watermark_add_rule_row)
-                group_watermark_rules.add(self._watermark_add_rule_row)
-            _validate_watermark_pattern(row)
-
-        for rule in self.settings_manager.get("interface.watermark_rules") or []:
-            add_watermark_rule_row(rule)
-
-        add_watermark_rule_action_row = Adw.ActionRow(title=_("Add Rule"))
-        add_watermark_rule_action_row.add_prefix(Gtk.Image.new_from_icon_name("list-add-symbolic"))
-        add_watermark_rule_action_row.set_activatable(True)
-        add_watermark_rule_action_row.connect("activated", lambda row: add_watermark_rule_row())
-        group_watermark_rules.add(add_watermark_rule_action_row)
-        self._watermark_add_rule_row = add_watermark_rule_action_row
-        # Exposed so on_reset can clear the list back to empty without
-        # duplicating this closure's logic.
-        self._add_watermark_rule_row = add_watermark_rule_row
-        self._clear_watermark_rule_rows = _clear_watermark_rule_rows
-
-        # Grey out the "how" rows while the watermark is off — same idiom
-        # as _update_ai_sensitivity above, minus the enable switch itself.
-        watermark_detail_widgets = [
-            self.watermark_text_row, watermark_text_note, self.watermark_position_row,
-            self.watermark_font_size_row, watermark_font_family_row, watermark_color_row,
-            self.watermark_opacity_row, self.watermark_scope_row, self.watermark_shrink_row,
-            group_watermark_rules,
-        ]
-        def _update_watermark_sensitivity(*_args):
-            enabled = self.watermark_enabled_row.get_active()
-            for widget in watermark_detail_widgets:
-                widget.set_sensitive(enabled)
-        self.watermark_enabled_row.connect("notify::active", _update_watermark_sensitivity)
-        _update_watermark_sensitivity()
-
         # --- User Commands Page (Placeholder) ---
         page_commands = Adw.PreferencesPage()
         page_commands.set_title(_("User Commands"))
@@ -1340,8 +1110,8 @@ class SettingsDialog(Adw.Window):
         group_commands.add(commands_box)
 
         # --- Quickies Page (insert-not-execute text snippets — the header-
-        # bar button next to the split/watermark buttons is the same live
-        # on/off switch as the row below, same pairing as the watermark) ---
+        # bar button next to the split buttons is the same live on/off
+        # switch as the row below) ---
         page_quickies = Adw.PreferencesPage()
         page_quickies.set_title(_("Quickies"))
         page_quickies.set_icon_name("insert-text-symbolic")
@@ -1778,37 +1548,6 @@ class SettingsDialog(Adw.Window):
         for key, picker in self._shortcut_pickers.items():
             self.settings_manager.set(key, picker.get_accelerator())
 
-        self.settings_manager.set("interface.watermark_enabled", self.watermark_enabled_row.get_active())
-        self.settings_manager.set("interface.watermark_text", self.watermark_text_row.get_text())
-        self.settings_manager.set("interface.watermark_position", self.watermark_position_grid.get_selected())
-        self.settings_manager.set("interface.watermark_font_size", int(self.watermark_font_size_row.get_value()))
-        self.settings_manager.set(
-            "interface.watermark_font_family", self.watermark_font_family_button.get_font_desc().get_family()
-        )
-        self.settings_manager.set("interface.watermark_color", _rgba_to_hex(self.watermark_color_button.get_rgba()))
-        self.settings_manager.set("interface.watermark_opacity", int(self.watermark_opacity_row.get_value()))
-        watermark_scope_map_rev = {0: "active", 1: "all"}
-        self.settings_manager.set(
-            "interface.watermark_scope",
-            watermark_scope_map_rev.get(self.watermark_scope_row.get_selected(), "active")
-        )
-        self.settings_manager.set(
-            "interface.watermark_shrink_percent",
-            self._watermark_shrink_percents[self.watermark_shrink_row.get_selected()]
-        )
-
-        watermark_rules = []
-        for state in self._watermark_rule_rows:
-            pattern = state["pattern_row"].get_text().strip()
-            if not pattern:
-                continue  # skip a still-blank row left over from "Add"
-            watermark_rules.append({
-                "pattern": pattern,
-                "color": _rgba_to_hex(state["color_button"].get_rgba()),
-                "opacity": int(state["opacity_spin"].get_value()),
-            })
-        self.settings_manager.set("interface.watermark_rules", watermark_rules)
-
         self.settings_manager.save()
 
         # Debug logging can take effect immediately, no restart needed.
@@ -1821,14 +1560,7 @@ class SettingsDialog(Adw.Window):
         # gets recolored immediately, not just the next new tab.
         self.parent_window.apply_terminal_color_scheme_to_all()
 
-        # And for the watermark — sync the header-bar toggle's visual state
-        # to the "Enabled on start" row (same underlying setting, either
-        # control can flip it), then every already-open terminal tab picks
-        # up the new enabled/text/position/size/color/opacity/scope state.
-        set_split_button_active_style(self.parent_window.watermark_toggle_button, self.watermark_enabled_row.get_active())
-        self.parent_window.apply_watermark_settings_to_all()
-
-        # And for Quickies — same sync as the watermark above, then rebuild
+        # And for Quickies — rebuild
         # the live panel's listbox and left-panel layout from the new items/position.
         self.parent_window.quickies_toggle_button.set_active(self.quickies_enabled_row.get_active())
         self.parent_window.refresh_quickies_panel()
@@ -1930,28 +1662,6 @@ class SettingsDialog(Adw.Window):
             except ValueError:
                 self.scheme_row.set_selected(0)
             self.custom_scheme_switch.set_active(False)
-
-            self.watermark_enabled_row.set_active(DEFAULT_SETTINGS["interface.watermark_enabled"])
-            self.watermark_text_row.set_text(DEFAULT_SETTINGS["interface.watermark_text"])
-            self.watermark_position_grid.set_selected(DEFAULT_SETTINGS["interface.watermark_position"])
-            self.watermark_font_size_row.set_value(DEFAULT_SETTINGS["interface.watermark_font_size"])
-            self.watermark_font_family_button.set_font_desc(
-                Pango.FontDescription.from_string(DEFAULT_SETTINGS["interface.watermark_font_family"])
-            )
-            default_watermark_rgba = Gdk.RGBA()
-            default_watermark_rgba.parse(DEFAULT_SETTINGS["interface.watermark_color"])
-            self.watermark_color_button.set_rgba(default_watermark_rgba)
-            self.watermark_opacity_row.set_value(DEFAULT_SETTINGS["interface.watermark_opacity"])
-            self.watermark_scope_row.set_selected({"active": 0, "all": 1}.get(DEFAULT_SETTINGS["interface.watermark_scope"], 0))
-            try:
-                self.watermark_shrink_row.set_selected(
-                    self._watermark_shrink_percents.index(DEFAULT_SETTINGS["interface.watermark_shrink_percent"])
-                )
-            except ValueError:
-                self.watermark_shrink_row.set_selected(0)
-            self._clear_watermark_rule_rows()
-            for rule in DEFAULT_SETTINGS.get("interface.watermark_rules", []):
-                self._add_watermark_rule_row(rule)
         elif current_page_name == "commands":
             self.commands_store.clear()
             default_commands = DEFAULT_SETTINGS.get("user_commands", [])

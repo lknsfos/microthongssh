@@ -44,8 +44,7 @@ DEFAULT_CONFIG_DATA = {
 # send_file.py) calls .rpartition('@')/checks '@' in ... on this value, and
 # a None here throws AttributeError/TypeError deep in an otherwise-
 # successful connection (the SSH session itself can be up and working —
-# this is just a *later* step like re-applying the watermark to every open
-# tab, not the connect itself failing).
+# this is just a *later* rendering step, not the connect itself failing).
 HOST_CONFIG_TEMPLATE = {
     "protocol": "ssh",
     "name": "",

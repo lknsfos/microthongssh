@@ -27,12 +27,3 @@ def resource_path(relative_path):
     COL_ICON,
     COL_DATA
 ) = range(4)
-
-# The terminal watermark's 9 anchor points (id, display label) — id is what's
-# stored in interface.watermark_position; window.py maps id -> a
-# (Gtk.Align, Gtk.Align) pair for actually positioning the overlay label.
-WATERMARK_POSITIONS = [
-    ("top-left", "Top Left"), ("top-center", "Top Center"), ("top-right", "Top Right"),
-    ("center-left", "Center Left"), ("center", "Center"), ("center-right", "Center Right"),
-    ("bottom-left", "Bottom Left"), ("bottom-center", "Bottom Center"), ("bottom-right", "Bottom Right"),
-]
